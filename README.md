@@ -1,7 +1,7 @@
 # NULL
 Private, personal surface-web browser. Windows x64 and iOS arm64.
 
-This is a first implementation, **not an independently audited anonymity browser**.
+This is a private browser preview, **not an independently audited anonymity browser**.
 No Tor, mandatory proxy, account, custom backend, advertising SDK or app analytics.
 It makes no application-level HTTP requests other than explicitly requested browsing.
 OS, engine and websites may still make network requests and retain logs.
@@ -11,15 +11,13 @@ Open **Actions → Build private browser → latest successful run → Artifacts
 - **NULL-Windows-x64**: extract the ZIP and launch NULL.exe. Windows 10/11 x64 and the Microsoft Edge WebView2 Evergreen Runtime are required. The EXE is unsigned; verify SHA256SUMS.txt before use. Keep any accompanying runtime files beside it.
 - **NULL-iOS-unsigned**: extract NULL-unsigned.ipa. It must be signed with your own valid Apple provisioning profile/certificate, or a sideloading app you trust, before it will install on an iPhone. Do not upload signing keys, account credentials or provisioning profiles to this repo. The iOS app targets iOS 16+ and arm64, including iPhone 14 Pro Max.
 
-- **NULL-iOS-resign-ready**: alternate package with a locally verified ad-hoc signature. It is prepared for re-signing tools that expect an existing Mach-O signature. It is still **not installable without a valid Apple signing identity and matching provisioning profile**. Prefer a locally controlled signer rather than sending the private binary to a third-party signing service.
-
 Artifacts expire after 30 days; rerun the manually dispatchable build to regenerate them. No public releases or package hosting are configured.
 
 ## Use
-- Enter a hostname or HTTPS URL and press Go. An explicit HTTP URL is upgraded to HTTPS. Enter `? search terms` to intentionally search DuckDuckGo. A fresh session opens no external homepage.
+- Enter a hostname, HTTPS URL or ordinary search terms in the omnibox and submit. Search requests go to DuckDuckGo only when submitted; no remote suggestions or automatic homepage. Explicit HTTP URLs upgrade to HTTPS.
 - JavaScript is disabled at startup. Turning it on starts a new isolated browser session; some standard websites require it. Enabling it increases fingerprinting and tracking exposure.
 - New session discards the existing browser view and attempts to clear local session files. Downloads, popups and external navigation schemes are blocked.
-- The interface is intentionally simple: one main page, back, forward, reload and session reset.
+- Native black/crimson browser chrome, back/forward/reload, start page, tab management and privacy menu. Up to 24 in-memory tab records live in Rust; at most two page views stay loaded. Older tabs reload their last URL (not their back history, form state or scroll position). iOS also evicts inactive views on memory warnings. No tab previews or screenshots are stored. Windows shortcuts: Ctrl+T, Ctrl+W, Ctrl+L, Ctrl+R.
 
 ## Local developer builds
 The shared Rust library is built for each native platform and called through a minimal C ABI.
@@ -46,8 +44,8 @@ cp -R dist/DerivedData/Build/Products/Release-iphoneos/NULL.app dist/ios/Payload
 ```
 
 ## Architecture
-- `core/`: DNS-independent URI parsing, exact/suffix host blocklist, common tracking query removal, explicit search URL generation, WebKit rule generation, tests. No telemetry, filesystem, network client or identifiers in the Rust code.
+- `core/`: Rust omnibox, bounded tab management, DNS-independent URI parsing, exact/suffix host blocklist, common tracking query removal, WebKit rule generation, tests. No telemetry, filesystem, network client or identifiers in the Rust code.
 - `windows/`: .NET WPF native UI, WebView2 (Chromium) engine in InPrivate controller mode, strict engine tracking prevention and Rust navigation/resource checks.
 - `ios/`: UIKit native UI, WKWebView nonpersistent data store, Rust-generated WebKit content rules, denied camera/microphone and motion permissions, background preview cover.
 
-See [PRIVACY.md](PRIVACY.md) before relying on it. The custom code is for your private use; Microsoft, Apple and third-party library licenses still apply. No public license is granted.
+Memory is bounded by view count, not a promised RAM target: WebKit and Chromium still allocate memory for page rendering, and this has not been benchmarked on a device. See [PRIVACY.md](PRIVACY.md) before relying on it. The custom code is for your private use; Microsoft, Apple and third-party library licenses still apply. No public license is granted.

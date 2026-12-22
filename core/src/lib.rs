@@ -153,3 +153,136 @@ mod tests {
         assert!(rules.contains("^http://"));
     }
 }
+
+// Tab metadata and the address/search policy are shared by both native shells.
+// No page DOMs, disk history, thumbnail images, or unbounded caches in Rust.
+const MAX_TABS: usize = 24;
+struct Tab { id: u32, url: String, title: String }
+pub struct NullTabs { tabs: Vec<Tab>, active: u32, next: u32 }
+impl NullTabs {
+    fn new() -> Self {
+        let mut deck = Self { tabs: vec![], active: 0, next: 1 };
+        deck.add(); deck
+    }
+    fn add(&mut self) -> u32 {
+        if self.tabs.len() >= MAX_TABS { return 0; }
+        let id = self.next;
+        if self.next == u32::MAX { return 0; }
+        self.next += 1;
+        self.tabs.push(Tab { id, url: String::new(), title: String::from("New tab") });
+        self.active = id; id
+    }
+    fn select(&mut self, id: u32) -> bool {
+        if !self.tabs.iter().any(|t| t.id == id) { return false; }
+        self.active = id; true
+    }
+    fn close(&mut self, id: u32) -> u32 {
+        let Some(pos) = self.tabs.iter().position(|t| t.id == id) else { return self.active; };
+        self.tabs.remove(pos);
+        if self.tabs.is_empty() { return self.add(); }
+        if self.active == id { self.active = self.tabs[pos.min(self.tabs.len()-1)].id; }
+        self.active
+    }
+    fn set(&mut self, id: u32, url: &str, title: &str) -> bool {
+        if url.len() > 16384 || url.chars().any(char::is_control) ||
+            (!url.is_empty() && !allowed(url)) { return false; }
+        let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else { return false; };
+        tab.url = url.to_owned();
+        let title: String = title.chars().filter(|c| !c.is_control()).take(160).collect();
+        tab.title = if title.trim().is_empty() { "New tab".into() } else { title };
+        true
+    }
+}
+
+/// Browser omnibox: search ordinary words only when the user submits.
+/// Malformed or non-web schemes must never silently become a search.
+pub fn omnibox(raw: &str) -> Option<String> {
+    let input = raw.trim();
+    if input.is_empty() || input.len() > 16384 || input.chars().any(char::is_control) { return None; }
+    if input.starts_with("? ") { return prepare(input); }
+    if input.starts_with('/') || input.starts_with('#') || input.starts_with('?') { return None; }
+    if input.contains("://") || input.contains(':') { return prepare(input); }
+    let host = input.split(['/', '?', '#']).next()?;
+    if input.chars().any(char::is_whitespace) || (!host.contains('.') && host != "localhost") {
+        return prepare(&format!("? {input}"));
+    }
+    prepare(input)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn null_omnibox(input: *const c_char) -> *mut c_char {
+    if input.is_null() { return std::ptr::null_mut(); }
+    result(CStr::from_ptr(input).to_str().ok().and_then(omnibox))
+}
+
+#[no_mangle]
+pub extern "C" fn null_tabs_new() -> *mut NullTabs { Box::into_raw(Box::new(NullTabs::new())) }
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_free(deck: *mut NullTabs) {
+    if !deck.is_null() { drop(Box::from_raw(deck)); }
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_active(deck: *const NullTabs) -> u32 {
+    deck.as_ref().map_or(0, |d| d.active)
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_count(deck: *const NullTabs) -> u32 {
+    deck.as_ref().map_or(0, |d| d.tabs.len() as u32)
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_id(deck: *const NullTabs, index: u32) -> u32 {
+    deck.as_ref().and_then(|d| d.tabs.get(index as usize)).map_or(0, |t| t.id)
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_add(deck: *mut NullTabs) -> u32 {
+    deck.as_mut().map_or(0, NullTabs::add)
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_select(deck: *mut NullTabs, id: u32) -> u8 {
+    deck.as_mut().is_some_and(|d| d.select(id)) as u8
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_close(deck: *mut NullTabs, id: u32) -> u32 {
+    deck.as_mut().map_or(0, |d| d.close(id))
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_url(deck: *const NullTabs, id: u32) -> *mut c_char {
+    result(deck.as_ref().and_then(|d| d.tabs.iter().find(|t| t.id == id)).map(|t| t.url.clone()))
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_title(deck: *const NullTabs, id: u32) -> *mut c_char {
+    result(deck.as_ref().and_then(|d| d.tabs.iter().find(|t| t.id == id)).map(|t| t.title.clone()))
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_tabs_set(deck: *mut NullTabs, id: u32, url: *const c_char, title: *const c_char) -> u8 {
+    if url.is_null() || title.is_null() { return 0; }
+    let (Ok(url), Ok(title)) = (CStr::from_ptr(url).to_str(), CStr::from_ptr(title).to_str()) else { return 0; };
+    deck.as_mut().is_some_and(|d| d.set(id, url, title)) as u8
+}
+
+#[cfg(test)]
+mod browser_tests {
+    use super::*;
+    #[test] fn normal_omnibox() {
+        assert_eq!(omnibox("privacy browser").unwrap(), "https://duckduckgo.com/?q=privacy+browser");
+        assert_eq!(omnibox("weather").unwrap(), "https://duckduckgo.com/?q=weather");
+        assert_eq!(omnibox("example.org").unwrap(), "https://example.org/");
+        assert_eq!(omnibox("http://example.org/?utm_source=x&ok=1").unwrap(), "https://example.org/?ok=1");
+        assert_eq!(omnibox("example.org:443/path").unwrap(), "https://example.org/path");
+        assert!(omnibox("file:///tmp/secret").is_none());
+        assert!(omnibox("javascript:alert(1)").is_none());
+        assert!(omnibox("https://doubleclick.net/").is_none());
+    }
+    #[test] fn bounded_tabs_and_close() {
+        let mut d=NullTabs::new(); let first=d.active;
+        let second=d.add(); assert_ne!(second,first);
+        assert!(d.set(first,"https://example.org/","Example"));
+        assert!(d.select(first)); assert_eq!(d.tabs[0].title,"Example");
+        assert!(!d.set(first,"http://example.org/","bad"));
+        assert_eq!(d.close(first),second); assert_eq!(d.tabs.len(),1);
+        let replacement=d.close(second); assert_ne!(replacement,second);
+        for _ in 1..MAX_TABS { assert_ne!(d.add(),0); }
+        assert_eq!(d.add(),0); assert_eq!(d.tabs.len(),MAX_TABS);
+        assert!(!d.select(0));
+    }
+}

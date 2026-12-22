@@ -14,251 +14,530 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
+private enum Palette {
+    static let base = UIColor(red: 0.025, green: 0.028, blue: 0.036, alpha: 1)
+    static let chrome = UIColor(red: 0.057, green: 0.06, blue: 0.072, alpha: 1)
+    static let panel = UIColor(red: 0.105, green: 0.11, blue: 0.135, alpha: 1)
+    static let accent = UIColor(red: 1, green: 0.25, blue: 0.32, alpha: 1)
+    static let muted = UIColor(red: 0.64, green: 0.66, blue: 0.71, alpha: 1)
+}
+
 private enum Policy {
-    static func prepare(_ text: String) -> URL? {
-        let p = text.withCString { null_prepare($0) }
+    static func take(_ p: UnsafeMutablePointer<CChar>?) -> String? {
         guard let p else { return nil }
         defer { null_free(p) }
-        return URL(string: String(cString: p))
+        return String(cString: p)
+    }
+    static func prepare(_ text: String) -> URL? {
+        guard let value = text.withCString({ take(null_omnibox($0)) }) else { return nil }
+        return URL(string: value)
     }
     static func allowed(_ url: URL?) -> Bool {
         guard let url else { return false }
         return url.absoluteString.withCString { null_allowed($0) == 1 }
     }
-    static func rules() -> String? {
-        guard let p = null_ios_rules() else { return nil }
-        defer { null_free(p) }
-        return String(cString: p)
+    static func rules() -> String? { take(null_ios_rules()) }
+}
+
+private struct TabRow {
+    let id: UInt32
+    let title: String
+    let url: String
+    let selected: Bool
+}
+
+private final class TabsController: UITableViewController {
+    var rows: [TabRow] = []
+    var onSelect: ((UInt32) -> Void)?
+    var onClose: ((UInt32) -> [TabRow])?
+    var onAdd: (() -> Void)?
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "Private tabs"
+        tableView.backgroundColor = Palette.base
+        tableView.separatorColor = Palette.panel
+        tableView.rowHeight = 68
+        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .add, primaryAction: UIAction { [weak self] _ in self?.onAdd?() })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        navigationController?.navigationBar.tintColor = Palette.accent
+    }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { rows.count }
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let row = rows[indexPath.row]
+        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
+        cell.backgroundColor = Palette.chrome
+        cell.textLabel?.text = row.title
+        cell.textLabel?.textColor = .white
+        cell.detailTextLabel?.text = URL(string: row.url)?.host ?? "Start page"
+        cell.detailTextLabel?.textColor = Palette.muted
+        cell.imageView?.image = UIImage(systemName: row.url.isEmpty ? "square.grid.2x2" : "globe")
+        cell.imageView?.tintColor = Palette.accent
+        cell.accessoryType = row.selected ? .checkmark : .none
+        cell.tintColor = Palette.accent
+        return cell
+    }
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        onSelect?(rows[indexPath.row].id)
+    }
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        let id = rows[indexPath.row].id
+        let close = UIContextualAction(style: .destructive, title: "Close") { [weak self] _, _, done in
+            guard let self else { done(false); return }
+            self.rows = self.onClose?(id) ?? self.rows
+            self.tableView.reloadData()
+            done(true)
+        }
+        return UISwipeActionsConfiguration(actions: [close])
     }
 }
 
 final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigationDelegate, WKUIDelegate {
-    private var browser: WKWebView?
+    // Rust owns the bounded metadata. Keep at most two native page views alive.
+    private var deck = null_tabs_new()
+    private var views: [UInt32: WKWebView] = [:]
+    private var recentlyUsed: [UInt32] = []
+    private var dataStore = WKWebsiteDataStore.nonPersistent()
+    private var filter: WKContentRuleList?
     private var generation = UUID()
+    private var ready = false
+    private var scripts = false
+    private var active: UInt32 { null_tabs_active(deck) }
+    private var browser: WKWebView? { views[active] }
+    private var progressObservation: NSKeyValueObservation?
+
     private let address = UITextField()
     private let stage = UIView()
-    private let welcome = UILabel()
+    private let startPage = UIView()
     private let status = UILabel()
-    private let scripts = UISwitch()
+    private let privacy = UILabel()
+    private let progress = UIProgressView(progressViewStyle: .bar)
     private let cover = UIView()
-    private let mint = UIColor(red: 0.57, green: 0.74, blue: 0.65, alpha: 1)
-    private let panel = UIColor(red: 0.10, green: 0.15, blue: 0.13, alpha: 1)
-    private var ready = false
+    private lazy var backButton = icon("chevron.left", "Back", #selector(back))
+    private lazy var forwardButton = icon("chevron.right", "Forward", #selector(forward))
+    private lazy var reloadButton = icon("arrow.clockwise", "Reload", #selector(reload))
+    private lazy var tabsButton = icon("square.on.square", "Private tabs", #selector(showTabs))
+    private lazy var settingsButton = icon("slider.horizontal.3", "Privacy settings", #selector(showSettings))
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0.05, green: 0.08, blue: 0.07, alpha: 1)
-        let title = UILabel()
-        title.text = "NULL"
-        title.font = .systemFont(ofSize: 27, weight: .bold)
-        let subtitle = UILabel()
-        subtitle.text = "PRIVATE SESSION"
-        subtitle.textColor = mint
-        subtitle.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
-        let brand = UIStackView(arrangedSubviews: [title, subtitle])
-        brand.axis = .vertical
-        let reset = button("New session", action: #selector(resetSession))
-        let heading = UIStackView(arrangedSubviews: [brand, UIView(), reset])
-        heading.alignment = .center
-        address.placeholder = "Website or ? search query"
-        address.accessibilityLabel = "Website address or question mark and search query"
-        address.borderStyle = .roundedRect
-        address.backgroundColor = panel
+        view.backgroundColor = Palette.base
+        view.tintColor = Palette.accent
+        let safe = view.safeAreaLayoutGuide
+        let logo = UILabel()
+        let word = NSMutableAttributedString(string: "NULL", attributes: [.font: UIFont.systemFont(ofSize: 20, weight: .black), .foregroundColor: UIColor.white])
+        word.append(NSAttributedString(string: ".", attributes: [.font: UIFont.systemFont(ofSize: 20, weight: .black), .foregroundColor: Palette.accent]))
+        logo.attributedText = word
+        privacy.font = .systemFont(ofSize: 12, weight: .semibold)
+        privacy.textColor = Palette.muted
+        privacy.text = "Private browsing"
+        let header = UIStackView(arrangedSubviews: [logo, UIView(), privacy, settingsButton])
+        header.alignment = .center
+        header.spacing = 10
+
+        address.placeholder = "Search or enter website"
+        address.accessibilityLabel = "Search or enter website address"
         address.textColor = .white
-        address.clearButtonMode = .whileEditing
+        address.font = .systemFont(ofSize: 15)
         address.autocapitalizationType = .none
         address.autocorrectionType = .no
         address.spellCheckingType = .no
-        address.keyboardType = .URL
+        address.keyboardType = .webSearch
         address.returnKeyType = .go
+        address.clearButtonMode = .whileEditing
         address.delegate = self
-        let go = button("Go", action: #selector(navigate))
-        let addressRow = UIStackView(arrangedSubviews: [address, go])
-        addressRow.spacing = 8
-        go.setContentHuggingPriority(.required, for: .horizontal)
-        stage.backgroundColor = panel
-        stage.layer.cornerRadius = 14
-        stage.clipsToBounds = true
-        welcome.text = "Browse with less exposure.\n\nEnter a website, or use ? followed by a search query. Your public IP remains visible to websites."
-        welcome.textColor = mint
-        welcome.font = .systemFont(ofSize: 17, weight: .medium)
-        welcome.numberOfLines = 0
-        welcome.textAlignment = .center
-        welcome.translatesAutoresizingMaskIntoConstraints = false
-        stage.addSubview(welcome)
-        NSLayoutConstraint.activate([
-            welcome.centerYAnchor.constraint(equalTo: stage.centerYAnchor),
-            welcome.leadingAnchor.constraint(equalTo: stage.leadingAnchor, constant: 24),
-            welcome.trailingAnchor.constraint(equalTo: stage.trailingAnchor, constant: -24)
-        ])
+        address.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let shield = UIImageView(image: UIImage(systemName: "lock.shield.fill"))
+        shield.tintColor = Palette.accent
+        shield.contentMode = .scaleAspectFit
+        shield.widthAnchor.constraint(equalToConstant: 21).isActive = true
+        let addressBox = UIStackView(arrangedSubviews: [shield, address, reloadButton])
+        addressBox.spacing = 10
+        addressBox.alignment = .center
+        addressBox.isLayoutMarginsRelativeArrangement = true
+        addressBox.layoutMargins = UIEdgeInsets(top: 1, left: 14, bottom: 1, right: 5)
+        addressBox.backgroundColor = Palette.panel
+        addressBox.layer.cornerRadius = 15
+        addressBox.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        let top = UIStackView(arrangedSubviews: [header, addressBox])
+        top.axis = .vertical
+        top.spacing = 7
+        top.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(top)
+
+        stage.backgroundColor = Palette.base
+        stage.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stage)
+        buildStartPage()
+        progress.trackTintColor = Palette.chrome
+        progress.progressTintColor = Palette.accent
+        progress.translatesAutoresizingMaskIntoConstraints = false
+        progress.isHidden = true
+        view.addSubview(progress)
+
         let navigation = UIStackView(arrangedSubviews: [
-            button("←", action: #selector(back)), button("→", action: #selector(forward)),
-            button("↻", action: #selector(reload)), UIView()
+            backButton, forwardButton, icon("house", "Start page", #selector(home)),
+            icon("plus", "New tab", #selector(addTab)), tabsButton
         ])
-        navigation.spacing = 8
-        let scriptLabel = UILabel()
-        scriptLabel.text = "JavaScript (new session)"
-        scriptLabel.font = .systemFont(ofSize: 13)
-        scriptLabel.textColor = mint
-        scripts.onTintColor = mint
-        scripts.accessibilityLabel = "Allow JavaScript and begin a new session"
-        scripts.addTarget(self, action: #selector(resetSession), for: .valueChanged)
-        let settings = UIStackView(arrangedSubviews: [scriptLabel, UIView(), scripts])
-        settings.alignment = .center
-        status.font = .systemFont(ofSize: 12)
-        status.textColor = mint
-        status.numberOfLines = 0
-        let stack = UIStackView(arrangedSubviews: [heading, addressRow, stage, navigation, settings, status])
-        stack.axis = .vertical
-        stack.spacing = 11
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        let safe = view.safeAreaLayoutGuide
+        navigation.distribution = .fillEqually
+        navigation.alignment = .center
+        navigation.heightAnchor.constraint(equalToConstant: 46).isActive = true
+        status.font = .systemFont(ofSize: 11, weight: .medium)
+        status.textColor = Palette.muted
+        status.textAlignment = .center
+        status.numberOfLines = 2
+        status.text = "Preparing private browsing…"
+        let bottom = UIStackView(arrangedSubviews: [navigation, status])
+        bottom.axis = .vertical
+        bottom.spacing = 2
+        bottom.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bottom)
+
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: safe.topAnchor, constant: 10),
-            stack.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 14),
-            stack.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -14),
-            stack.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -10),
-            stage.heightAnchor.constraint(greaterThanOrEqualToConstant: 100)
+            top.topAnchor.constraint(equalTo: safe.topAnchor, constant: 5),
+            top.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 12),
+            top.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -12),
+            progress.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 6),
+            progress.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            progress.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            progress.heightAnchor.constraint(equalToConstant: 2),
+            stage.topAnchor.constraint(equalTo: progress.bottomAnchor),
+            stage.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            stage.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            stage.bottomAnchor.constraint(equalTo: bottom.topAnchor, constant: -4),
+            bottom.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 6),
+            bottom.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -6),
+            bottom.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -3)
         ])
-        cover.backgroundColor = view.backgroundColor
+        cover.backgroundColor = Palette.base
         cover.frame = view.bounds
         cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        let coverLabel = UILabel(frame: cover.bounds)
+        coverLabel.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        coverLabel.text = "NULL."
+        coverLabel.font = .systemFont(ofSize: 40, weight: .black)
+        coverLabel.textColor = Palette.accent
+        coverLabel.textAlignment = .center
+        cover.addSubview(coverLabel)
         cover.isHidden = true
-        let coverText = UILabel(frame: cover.bounds)
-        coverText.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        coverText.text = "NULL"
-        coverText.font = .systemFont(ofSize: 34, weight: .bold)
-        coverText.textColor = mint
-        coverText.textAlignment = .center
-        cover.addSubview(coverText)
         view.addSubview(cover)
         NotificationCenter.default.addObserver(self, selector: #selector(hidePreview), name: UIApplication.willResignActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(showPreview), name: UIApplication.didBecomeActiveNotification, object: nil)
         resetSession()
     }
-    deinit { NotificationCenter.default.removeObserver(self) }
-    private func button(_ title: String, action: Selector) -> UIButton {
-        var configuration = UIButton.Configuration.filled()
-        configuration.title = title
-        configuration.baseBackgroundColor = panel
-        configuration.baseForegroundColor = .white
-        configuration.cornerStyle = .medium
-        let button = UIButton(configuration: configuration)
+
+    deinit { NotificationCenter.default.removeObserver(self); null_tabs_free(deck) }
+
+    private func icon(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
+        var config = UIButton.Configuration.plain()
+        config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 20, weight: .medium))
+        config.baseForegroundColor = .white
+        config.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 9, bottom: 9, trailing: 9)
+        let button = UIButton(configuration: config)
+        button.accessibilityLabel = label
         button.addTarget(self, action: action, for: .touchUpInside)
         return button
     }
-    @objc private func hidePreview() {
-        view.bringSubviewToFront(cover)
-        cover.isHidden = false
+    private func buildStartPage() {
+        startPage.translatesAutoresizingMaskIntoConstraints = false
+        stage.addSubview(startPage)
+        let mark = UILabel()
+        mark.text = "NULL."
+        mark.font = .systemFont(ofSize: 56, weight: .black)
+        mark.textColor = Palette.accent
+        mark.textAlignment = .center
+        let heading = UILabel()
+        heading.text = "New private tab"
+        heading.font = .systemFont(ofSize: 22, weight: .semibold)
+        heading.textColor = .white
+        heading.textAlignment = .center
+        let description = UILabel()
+        description.text = "Search or enter a website to begin.\nNo browsing history is saved by NULL."
+        description.textColor = Palette.muted
+        description.font = .systemFont(ofSize: 14)
+        description.numberOfLines = 0
+        description.textAlignment = .center
+        var config = UIButton.Configuration.filled()
+        config.title = "Search the web"
+        config.image = UIImage(systemName: "magnifyingglass")
+        config.imagePadding = 10
+        config.baseBackgroundColor = Palette.panel
+        config.baseForegroundColor = .white
+        config.cornerStyle = .large
+        let search = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.address.becomeFirstResponder() })
+        search.heightAnchor.constraint(equalToConstant: 49).isActive = true
+        let card = UIStackView(arrangedSubviews: [mark, heading, description, search])
+        card.axis = .vertical
+        card.spacing = 14
+        card.translatesAutoresizingMaskIntoConstraints = false
+        startPage.addSubview(card)
+        NSLayoutConstraint.activate([
+            startPage.topAnchor.constraint(equalTo: stage.topAnchor), startPage.bottomAnchor.constraint(equalTo: stage.bottomAnchor),
+            startPage.leadingAnchor.constraint(equalTo: stage.leadingAnchor), startPage.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
+            card.centerYAnchor.constraint(equalTo: startPage.centerYAnchor, constant: -10),
+            card.centerXAnchor.constraint(equalTo: startPage.centerXAnchor),
+            card.widthAnchor.constraint(lessThanOrEqualToConstant: 350),
+            card.leadingAnchor.constraint(greaterThanOrEqualTo: startPage.leadingAnchor, constant: 28),
+            card.trailingAnchor.constraint(lessThanOrEqualTo: startPage.trailingAnchor, constant: -28),
+            card.topAnchor.constraint(greaterThanOrEqualTo: startPage.topAnchor, constant: 8),
+            card.bottomAnchor.constraint(lessThanOrEqualTo: startPage.bottomAnchor, constant: -8)
+        ])
     }
+    @objc private func hidePreview() { view.bringSubviewToFront(cover); cover.isHidden = false }
     @objc private func showPreview() { cover.isHidden = true }
 
-    @objc private func resetSession() {
+    private func tabURL(_ id: UInt32) -> String { Policy.take(null_tabs_url(deck, id)) ?? "" }
+    private func tabTitle(_ id: UInt32) -> String { Policy.take(null_tabs_title(deck, id)) ?? "New tab" }
+    private func updateTab(_ id: UInt32, url: String, title: String) {
+        _ = url.withCString { u in title.withCString { t in null_tabs_set(deck, id, u, t) } }
+    }
+    private func rows() -> [TabRow] {
+        (0..<null_tabs_count(deck)).map { index in
+            let id = null_tabs_id(deck, index)
+            return TabRow(id: id, title: tabTitle(id), url: tabURL(id), selected: id == active)
+        }
+    }
+    private func id(for web: WKWebView) -> UInt32? { views.first(where: { $0.value === web })?.key }
+    private func touch(_ id: UInt32) {
+        recentlyUsed.removeAll { $0 == id }
+        recentlyUsed.append(id)
+    }
+    private func evict(_ id: UInt32) {
+        if let web = views.removeValue(forKey: id) {
+            web.stopLoading()
+            web.navigationDelegate = nil
+            web.uiDelegate = nil
+            web.removeFromSuperview()
+        }
+        recentlyUsed.removeAll { $0 == id }
+    }
+    override func didReceiveMemoryWarning() {
+        super.didReceiveMemoryWarning()
+        for id in Array(views.keys) where id != active { evict(id) }
+    }
+    private func resetSession() {
         generation = UUID()
         let current = generation
         ready = false
+        filter = nil
+        progressObservation = nil
+        for id in Array(views.keys) { evict(id) }
+        null_tabs_free(deck)
+        deck = null_tabs_new()
+        dataStore = .nonPersistent()
+        refreshChrome()
         address.isEnabled = false
-        scripts.isEnabled = false
-        browser?.stopLoading()
-        browser?.navigationDelegate = nil
-        browser?.uiDelegate = nil
-        browser?.removeFromSuperview()
-        browser = nil
         address.text = ""
-        welcome.isHidden = false
-        status.text = "Preparing privacy controls…"
-        guard let rules = Policy.rules(),
-            Policy.allowed(URL(string: "https://example.org/")),
-            !Policy.allowed(URL(string: "http://example.org/")) else {
+        startPage.isHidden = false
+        status.text = "Preparing privacy filters…"
+        guard let rules = Policy.rules(), Policy.allowed(URL(string: "https://example.org/")), !Policy.allowed(URL(string: "http://example.org/")) else {
             status.text = "Privacy policy unavailable; browsing disabled."
             return
         }
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "null-filter-v1", encodedContentRuleList: rules) { [weak self] list, error in
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "null-filter-v2", encodedContentRuleList: rules) { [weak self] list, error in
             DispatchQueue.main.async {
                 guard let self, self.generation == current else { return }
-                self.scripts.isEnabled = true
-                guard let list, error == nil else {
-                    self.status.text = "Content filters unavailable; browsing disabled."
-                    return
-                }
-                let configuration = WKWebViewConfiguration()
-                configuration.websiteDataStore = .nonPersistent()
-                configuration.defaultWebpagePreferences.allowsContentJavaScript = self.scripts.isOn
-                configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-                configuration.mediaTypesRequiringUserActionForPlayback = .all
-                configuration.userContentController.add(list)
-                let browser = WKWebView(frame: .zero, configuration: configuration)
-                browser.navigationDelegate = self
-                browser.uiDelegate = self
-                browser.allowsBackForwardNavigationGestures = true
-                browser.translatesAutoresizingMaskIntoConstraints = false
-                browser.isHidden = true
-                self.stage.addSubview(browser)
-                NSLayoutConstraint.activate([
-                    browser.leadingAnchor.constraint(equalTo: self.stage.leadingAnchor),
-                    browser.trailingAnchor.constraint(equalTo: self.stage.trailingAnchor),
-                    browser.topAnchor.constraint(equalTo: self.stage.topAnchor),
-                    browser.bottomAnchor.constraint(equalTo: self.stage.bottomAnchor)
-                ])
-                self.browser = browser
+                guard let list, error == nil else { self.status.text = "Content filters unavailable; browsing disabled."; return }
+                self.filter = list
                 self.ready = true
                 self.address.isEnabled = true
-                self.status.text = self.scripts.isOn
-                    ? "Temporary session · JavaScript allowed · IP visible"
-                    : "Temporary session · JavaScript off · IP visible"
+                self.status.text = self.sessionNote
+                self.refreshChrome()
             }
         }
     }
-    @objc private func navigate() {
-        guard ready, let browser, let url = Policy.prepare(address.text ?? "") else {
-            status.text = "Enter an HTTPS address or ? followed by a search query."
-            return
+    private var sessionNote: String { scripts ? "Private session · JavaScript on · IP visible" : "Private session · JavaScript off · IP visible" }
+    private func makeBrowser(for id: UInt32) -> WKWebView? {
+        guard ready, let filter else { return nil }
+        if let previous = views[id] { touch(id); return previous }
+        while views.count >= 2 {
+            guard let oldest = recentlyUsed.first(where: { $0 != id }) else { return nil }
+            evict(oldest)
         }
-        address.resignFirstResponder()
-        browser.isHidden = false
-        welcome.isHidden = true
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = dataStore
+        configuration.defaultWebpagePreferences.allowsContentJavaScript = scripts
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.userContentController.add(filter)
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        web.translatesAutoresizingMaskIntoConstraints = false
+        views[id] = web
+        touch(id)
+        return web
+    }
+    private func attach(_ web: WKWebView) {
+        progressObservation = nil
+        for other in views.values where other !== web { other.removeFromSuperview() }
+        startPage.isHidden = true
+        if web.superview !== stage {
+            stage.addSubview(web)
+            NSLayoutConstraint.activate([
+                web.leadingAnchor.constraint(equalTo: stage.leadingAnchor), web.trailingAnchor.constraint(equalTo: stage.trailingAnchor),
+                web.topAnchor.constraint(equalTo: stage.topAnchor), web.bottomAnchor.constraint(equalTo: stage.bottomAnchor)
+            ])
+        }
+        progressObservation = web.observe(\.estimatedProgress, options: [.initial, .new]) { [weak self, weak web] _, _ in
+            DispatchQueue.main.async {
+                guard let self, let web, self.browser === web else { return }
+                self.progress.setProgress(Float(web.estimatedProgress), animated: true)
+                self.progress.isHidden = web.estimatedProgress >= 1 || !web.isLoading
+            }
+        }
+    }
+    private func load(_ url: URL, in web: WKWebView) {
         var request = URLRequest(url: url)
         request.setValue("1", forHTTPHeaderField: "DNT")
         request.setValue("1", forHTTPHeaderField: "Sec-GPC")
-        browser.load(request)
+        web.load(request)
+    }
+    private func activateTab() {
+        view.endEditing(true)
+        progressObservation = nil
+        progress.isHidden = true
+        for web in views.values { web.removeFromSuperview() }
+        address.text = tabURL(active)
+        status.text = ready ? sessionNote : "Preparing privacy filters…"
+        if let web = views[active] {
+            touch(active)
+            attach(web)
+        } else if let url = URL(string: tabURL(active)), Policy.allowed(url), let web = makeBrowser(for: active) {
+            attach(web)
+            load(url, in: web)
+        } else {
+            startPage.isHidden = false
+        }
+        refreshChrome()
+    }
+    private func refreshChrome() {
+        backButton.isEnabled = browser?.canGoBack == true
+        forwardButton.isEnabled = browser?.canGoForward == true
+        reloadButton.isEnabled = browser != nil
+        privacy.text = scripts ? "Private · JS on" : "Private · JS off"
+        var c = tabsButton.configuration ?? .plain()
+        c.title = String(null_tabs_count(deck))
+        c.imagePadding = 4
+        tabsButton.configuration = c
+        tabsButton.accessibilityLabel = "\(null_tabs_count(deck)) private tabs"
+    }
+    @objc private func navigate() {
+        guard ready, let url = Policy.prepare(address.text ?? ""), let web = makeBrowser(for: active) else {
+            status.text = "Enter a valid website or search term."
+            return
+        }
+        view.endEditing(true)
+        updateTab(active, url: url.absoluteString, title: url.host ?? "Website")
+        address.text = url.absoluteString
+        attach(web)
+        load(url, in: web)
+        refreshChrome()
     }
     func textFieldShouldReturn(_ textField: UITextField) -> Bool { navigate(); return true }
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        DispatchQueue.main.async { textField.selectAll(nil) }
+    }
     @objc private func back() { browser?.goBack() }
     @objc private func forward() { browser?.goForward() }
-    @objc private func reload() { browser?.reload() }
+    @objc private func reload() {
+        if browser?.isLoading == true { browser?.stopLoading(); progress.isHidden = true }
+        else { browser?.reload() }
+    }
+    @objc private func home() {
+        evict(active)
+        updateTab(active, url: "", title: "New tab")
+        activateTab()
+    }
+    @objc private func addTab() {
+        guard null_tabs_add(deck) != 0 else { status.text = "24-tab limit. Close a tab first."; return }
+        activateTab()
+    }
+    @objc private func showTabs() {
+        let controller = TabsController(style: .insetGrouped)
+        controller.rows = rows()
+        controller.onSelect = { [weak self, weak controller] id in
+            guard let self else { return }
+            _ = null_tabs_select(self.deck, id)
+            controller?.dismiss(animated: true) { self.activateTab() }
+        }
+        controller.onClose = { [weak self] id in
+            guard let self else { return [] }
+            let wasActive = self.active == id
+            self.evict(id)
+            _ = null_tabs_close(self.deck, id)
+            if wasActive { self.activateTab() } else { self.refreshChrome() }
+            return self.rows()
+        }
+        controller.onAdd = { [weak self, weak controller] in controller?.dismiss(animated: true) { self?.addTab() } }
+        let nav = UINavigationController(rootViewController: controller)
+        if let sheet = nav.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
+        present(nav, animated: true)
+    }
+    @objc private func showSettings() {
+        let menu = UIAlertController(title: "Privacy", message: "HTTPS only · known tracker blocking · temporary website data. Websites can still see your IP. Two live pages maximum; older tabs reopen from their last address.", preferredStyle: .actionSheet)
+        menu.addAction(UIAlertAction(title: scripts ? "Turn JavaScript off" : "Allow JavaScript for a new session", style: .default) { [weak self] _ in self?.confirmReset(changeScripts: true) })
+        menu.addAction(UIAlertAction(title: "Close all tabs and clear session", style: .destructive) { [weak self] _ in self?.confirmReset(changeScripts: false) })
+        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        menu.popoverPresentationController?.sourceView = settingsButton
+        menu.popoverPresentationController?.sourceRect = settingsButton.bounds
+        present(menu, animated: true)
+    }
+    private func confirmReset(changeScripts: Bool) {
+        let alert = UIAlertController(title: "Start a new private session?", message: "This closes all open tabs and discards temporary website data.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Clear session", style: .destructive) { [weak self] _ in
+            guard let self else { return }
+            if changeScripts { self.scripts.toggle() }
+            self.resetSession()
+        })
+        present(alert, animated: true)
+    }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard ready, webView === browser, navigationAction.targetFrame != nil,
+        guard ready, id(for: webView) != nil, navigationAction.targetFrame != nil,
               Policy.allowed(navigationAction.request.url), !navigationAction.shouldPerformDownload else {
-            status.text = "Navigation, popup or download blocked."
-            decisionHandler(.cancel)
-            return
+            if webView === browser { status.text = "Navigation, popup or download blocked." }
+            decisionHandler(.cancel); return
         }
         decisionHandler(.allow)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        decisionHandler(ready && webView === browser && Policy.allowed(navigationResponse.response.url) && navigationResponse.canShowMIMEType ? .allow : .cancel)
+        decisionHandler(ready && id(for: webView) != nil && Policy.allowed(navigationResponse.response.url) && navigationResponse.canShowMIMEType ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        guard let id = id(for: webView), let url = webView.url, Policy.allowed(url) else { return }
+        updateTab(id, url: url.absoluteString, title: url.host ?? "Website")
+        if webView === browser {
+            if !address.isFirstResponder { address.text = url.absoluteString }
+            refreshChrome()
+        }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard webView === browser else { return }
-        address.text = webView.url?.absoluteString
-        status.text = "Temporary session · IP visible"
+        guard let id = id(for: webView), let url = webView.url, Policy.allowed(url) else { return }
+        updateTab(id, url: url.absoluteString, title: webView.title ?? url.host ?? "Website")
+        if webView === browser {
+            if !address.isFirstResponder { address.text = url.absoluteString }
+            status.text = sessionNote
+            progress.isHidden = true
+            refreshChrome()
+        }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        status.text = "Navigation failed or was blocked."
+        if webView === browser { status.text = "Navigation failed or was blocked."; progress.isHidden = true; refreshChrome() }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        status.text = "Navigation failed or was blocked."
+        if webView === browser { status.text = "Navigation failed or was blocked."; progress.isHidden = true; refreshChrome() }
     }
-    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(.deny)
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard let id = id(for: webView) else { return }
+        evict(id)
+        if id == active { startPage.isHidden = false; status.text = "Page suspended. Enter the address again to reload."; refreshChrome() }
     }
-    func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        decisionHandler(.deny)
-    }
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
+    func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        status.text = "Popup blocked."
+        if webView === browser { status.text = "Popup blocked." }
         return nil
     }
 }

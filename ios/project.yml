@@ -8,12 +8,14 @@ targets:
     platform: iOS
     sources:
       - path: Browser.swift
+      - path: Assets.xcassets
     settings:
       base:
         INFOPLIST_FILE: Info.plist
         GENERATE_INFOPLIST_FILE: NO
         PRODUCT_BUNDLE_IDENTIFIER: personal.nullbrowser.app
         PRODUCT_NAME: NULL
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/../core/null_privacy.h"
         LIBRARY_SEARCH_PATHS: "$(SRCROOT)/../core/target/aarch64-apple-ios/release"

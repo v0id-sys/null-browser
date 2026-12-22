@@ -1,6 +1,6 @@
 # Privacy boundaries and verification checklist
 
-## Intended controls in v0.1.0
+## Intended controls in v0.2.0
 | Control | Windows | iOS |
 |---|---|---|
 | Separate, temporary sessions | InPrivate, unique temp runtime profile, best-effort deletion | WKWebsiteDataStore.nonPersistent |
@@ -20,7 +20,7 @@
 - WebView2 is a Microsoft runtime that collects required diagnostic data, independently of this app. The runtime/OS may update or communicate outside the app's request callbacks. WebKit, iOS and signing services can also produce system-level records. See https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy.
 - HTTP filters and Rust request checks are not a network sandbox. Some engine/protocol traffic may bypass application callbacks. DNT/GPC are voluntary signals and headers may not be set on every request.
 - A small denylist cannot cover every tracker, first-party tracking, CNAME cloaking or tracking by authenticated accounts.
-- Temporary sessions are not a forensic deletion guarantee. Crashes, OS logs, caches, paging, backups and engine writing can leave traces. Windows best-effort deletion can fail if files remain locked. Data is not isolated per site within one session.
+- Temporary sessions are not a forensic deletion guarantee. Crashes, OS logs, caches, paging, backups and engine writing can leave traces. Windows best-effort deletion can fail if files remain locked. Data is not isolated per site or tab within one session. The Rust deck stores up to 24 titles/URLs in RAM only. Native pages are capped at two live views; older tabs reload their last URL when selected. Browser memory use is page- and engine-dependent.
 - Enabling JavaScript allows browser fingerprinting, including WebRTC, canvas, WebGL, hardware and time-zone characteristics. Disabling it reduces script-based profiling, but does not standardize network, rendering or HTTP fingerprints. Device identity cannot be guaranteed hidden. No anti-fingerprinting spoofing, Face ID lock or secure erase is claimed.
 - Strict mode blocks or breaks legitimate widgets, logins and websites. TLS validation remains enabled; do not bypass certificate errors.
 - There is no background app-originated telemetry or search suggestion service. This does not guarantee zero system/engine background traffic.
