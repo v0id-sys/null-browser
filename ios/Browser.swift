@@ -15,6 +15,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 private enum Palette {
     static let base = UIColor(red: 0.025, green: 0.028, blue: 0.036, alpha: 1)
     static let chrome = UIColor(red: 0.057, green: 0.06, blue: 0.072, alpha: 1)
@@ -107,6 +113,13 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     private var ready = false
     private let scripts = false
     private var relay: URL?
+    // WARP is opt-in and never a fallback for the HTTPS proxy.
+    private var warp = false
+    private var checkingWarp = false
+    private var pathMonitor: NWPathMonitor?
+    private let startInfo = UILabel()
+    private var hasRoute: Bool { relay != nil || warp }
+    private var warpEpoch = UUID()
     private var relayUser = ""
     private var relayPassword = ""
     private var active: UInt32 { null_tabs_active(deck) }
@@ -234,7 +247,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         resetSession()
     }
 
-    deinit { NotificationCenter.default.removeObserver(self); null_tabs_free(deck) }
+    deinit { pathMonitor?.cancel(); NotificationCenter.default.removeObserver(self); null_tabs_free(deck) }
 
     private func icon(_ symbol: String, _ label: String, _ action: Selector) -> UIButton {
         var config = UIButton.Configuration.plain()
@@ -259,7 +272,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         heading.font = .systemFont(ofSize: 22, weight: .semibold)
         heading.textColor = .white
         heading.textAlignment = .center
-        let description = UILabel()
+        let description = startInfo
         description.text = "A trusted HTTPS relay is required to browse.\nNULL does not use a direct connection."
         description.textColor = Palette.muted
         description.font = .systemFont(ofSize: 14)
@@ -292,7 +305,11 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
             card.bottomAnchor.constraint(lessThanOrEqualTo: startPage.bottomAnchor, constant: -8)
         ])
     }
-    @objc private func hidePreview() { view.bringSubviewToFront(cover); cover.isHidden = false }
+    @objc private func hidePreview() {
+        view.bringSubviewToFront(cover)
+        cover.isHidden = false
+        if warp || checkingWarp { lockWarp("Session locked. Check WARP again to browse.") }
+    }
     @objc private func showPreview() { cover.isHidden = true }
 
     private func tabURL(_ id: UInt32) -> String { Policy.take(null_tabs_url(deck, id)) ?? "" }
@@ -339,11 +356,12 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         address.text = ""
         startPage.isHidden = false
         status.text = "Preparing privacy filters…"
-        guard let relay else {
+        guard hasRoute else {
             status.text = "Relay required · browsing locked"
             refreshChrome()
             return
         }
+        if let relay {
         guard #available(iOS 17.0, *), let host = relay.host,
               let port = NWEndpoint.Port(rawValue: UInt16(relay.port ?? 443)) else {
             status.text = "Secure proxy unavailable on this device; browsing locked."
@@ -354,6 +372,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         proxy.allowFailover = false
         if !relayUser.isEmpty { proxy.applyCredential(username: relayUser, password: relayPassword) }
         dataStore.proxyConfigurations = [proxy]
+        }
         guard let rules = Policy.rules(), Policy.allowed(URL(string: "https://example.org/")), !Policy.allowed(URL(string: "http://example.org/")) else {
             status.text = "Privacy policy unavailable; browsing disabled."
             return
@@ -370,7 +389,10 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
             }
         }
     }
-    private var sessionNote: String { relay == nil ? "Relay required · browsing locked" : "HTTPS relay configured · JavaScript off" }
+    private var sessionNote: String {
+        if warp { return "WARP checked · JavaScript off" }
+        return relay == nil ? "Browsing locked" : "HTTPS relay configured · JavaScript off"
+    }
     private func makeBrowser(for id: UInt32) -> WKWebView? {
         guard ready, let filter else { return nil }
         if let previous = views[id] { touch(id); return previous }
@@ -440,9 +462,11 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         backButton.isEnabled = browser?.canGoBack == true
         forwardButton.isEnabled = browser?.canGoForward == true
         reloadButton.isEnabled = browser != nil
-        privacy.text = relay == nil ? "Relay required" : "Relay configured"
+        privacy.text = warp ? "WARP session" : relay == nil ? "Locked" : "HTTPS relay"
+        startInfo.text = warp ? "WARP was detected. Keep it connected.\nChanging networks closes this session." : relay == nil ? "Use Cloudflare WARP on this iPhone or connect to your own HTTPS relay." : "Your HTTPS relay is configured. Direct fallback is disabled."
+        startButton?.isEnabled = !checkingWarp
         if var config = startButton?.configuration {
-            config.title = relay == nil ? "Configure relay" : "Search the web"
+            config.title = checkingWarp ? "Checking WARP…" : hasRoute ? "Search the web" : "Choose connection"
             startButton?.configuration = config
         }
         var c = tabsButton.configuration ?? .plain()
@@ -452,7 +476,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         tabsButton.accessibilityLabel = "\(null_tabs_count(deck)) private tabs"
     }
     @objc private func navigate() {
-        guard relay != nil else { configureRelay(); return }
+        guard hasRoute else { showSettings(); return }
         guard ready, let url = Policy.prepare(address.text ?? ""), let web = makeBrowser(for: active) else {
             status.text = "Enter a valid website or search term."
             return
@@ -505,8 +529,90 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         present(nav, animated: true)
     }
     private func startAction() {
-        if relay == nil { configureRelay() } else { address.becomeFirstResponder() }
+        if !hasRoute { showSettings() } else { address.becomeFirstResponder() }
     }
+    private func confirmWarp() {
+        let alert = UIAlertController(title: "Use Cloudflare WARP?", message: "Connect 1.1.1.1 in WARP mode first. NULL contacts Cloudflare to check WARP before browsing and before top-level navigation. This is a point-in-time check. A VPN drop can expose your IP between checks. Changing networks or leaving NULL closes your tabs. Starting this mode clears any proxy settings.", preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Check WARP", style: .default) { [weak self] _ in self?.beginWarp() })
+        present(alert, animated: true)
+    }
+
+    private static func warpDetected() async -> Bool {
+        guard let endpoint = URL(string: "https://www.cloudflare.com/cdn-cgi/trace") else { return false }
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 9
+        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        do {
+            let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 7)
+            let (body, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  http.url == endpoint, body.count < 8192, let text = String(data: body, encoding: .utf8) else { return false }
+            let fields = text.components(separatedBy: .newlines).filter { $0.hasPrefix("warp=") }
+            return fields == ["warp=on"] || fields == ["warp=plus"]
+        } catch { return false }
+    }
+
+    private func stopWarpChecks() {
+        warpEpoch = UUID()
+        warpProbeStarted = false
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        checkingWarp = false
+        warp = false
+    }
+
+    private func lockWarp(_ reason: String) {
+        stopWarpChecks()
+        resetSession()
+        status.text = reason
+    }
+
+    private func beginWarp() {
+        stopWarpChecks()
+        relay = nil
+        relayUser = ""
+        relayPassword = ""
+        checkingWarp = true
+        resetSession()
+        status.text = "Checking Cloudflare WARP…"
+        let epoch = warpEpoch
+        let monitor = NWPathMonitor()
+        pathMonitor = monitor
+        monitor.pathUpdateHandler = { [weak self] path in
+            Task { @MainActor [weak self] in
+                guard let self, epoch == self.warpEpoch else { return }
+                guard path.status == .satisfied, self.checkingWarp, !self.warp else {
+                    self.lockWarp("Network changed. Recheck WARP to browse.")
+                    return
+                }
+                // Exactly one initial check. Any later path notification invalidates it.
+                guard !self.warpProbeStarted else {
+                    self.lockWarp("Network changed. Recheck WARP to browse.")
+                    return
+                }
+                self.warpProbeStarted = true
+                let ok = await Self.warpDetected()
+                guard epoch == self.warpEpoch, self.checkingWarp else { return }
+                guard ok, UIApplication.shared.applicationState == .active else {
+                    self.lockWarp("WARP not detected. Connect 1.1.1.1 in WARP mode and retry.")
+                    return
+                }
+                self.checkingWarp = false
+                self.warp = true
+                self.resetSession()
+            }
+        }
+        monitor.start(queue: DispatchQueue.main)
+    }
+
+    private var warpProbeStarted = false
+
     private func configureRelay() {
         let alert = UIAlertController(title: "Trusted HTTPS relay", message: "Enter an HTTPS CONNECT proxy you own or trust. This is not a free proxy service. Your address and credentials stay in memory; direct browsing is locked without a relay.", preferredStyle: .alert)
         alert.addTextField { field in
@@ -532,6 +638,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
                 self?.status.text = "Enter a valid HTTPS relay address. Direct browsing is blocked."
                 return
             }
+            self.stopWarpChecks()
             self.relay = url
             self.relayUser = fields[1].text ?? ""
             self.relayPassword = fields[2].text ?? ""
@@ -540,10 +647,13 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         present(alert, animated: true)
     }
     @objc private func showSettings() {
-        let menu = UIAlertController(title: "Relay & privacy", message: "A TLS-protected relay is mandatory; WebKit's direct fallback is disabled. JavaScript remains off to reduce script and WebRTC exposure. The relay operator can see your IP. Device and engine traffic are not an anonymity guarantee.", preferredStyle: .actionSheet)
+        let menu = UIAlertController(title: "Connection & privacy", message: "Choose an encrypted HTTPS proxy or use the Cloudflare WARP app on this phone. JavaScript stays off.", preferredStyle: .actionSheet)
+        if !warp && !checkingWarp {
+            menu.addAction(UIAlertAction(title: "Use Cloudflare WARP", style: .default) { [weak self] _ in self?.confirmWarp() })
+        }
         menu.addAction(UIAlertAction(title: relay == nil ? "Configure trusted HTTPS relay" : "Change trusted HTTPS relay", style: .default) { [weak self] _ in self?.configureRelay() })
         menu.addAction(UIAlertAction(title: "Clear tabs and session", style: .destructive) { [weak self] _ in self?.confirmReset(removeRelay: false) })
-        if relay != nil { menu.addAction(UIAlertAction(title: "Disconnect relay and lock browsing", style: .destructive) { [weak self] _ in self?.confirmReset(removeRelay: true) }) }
+        if hasRoute { menu.addAction(UIAlertAction(title: "Disconnect and lock browsing", style: .destructive) { [weak self] _ in self?.confirmReset(removeRelay: true) }) }
         menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         menu.popoverPresentationController?.sourceView = settingsButton
         menu.popoverPresentationController?.sourceRect = settingsButton.bounds
@@ -554,22 +664,37 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Clear session", style: .destructive) { [weak self] _ in
             guard let self else { return }
-            if removeRelay { self.relay = nil; self.relayUser = ""; self.relayPassword = "" }
+            if removeRelay { self.stopWarpChecks(); self.relay = nil; self.relayUser = ""; self.relayPassword = "" }
             self.resetSession()
         })
         present(alert, animated: true)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard ready, relay != nil, id(for: webView) != nil, navigationAction.targetFrame != nil,
+        guard ready, hasRoute, id(for: webView) != nil, navigationAction.targetFrame != nil,
               Policy.allowed(navigationAction.request.url), !navigationAction.shouldPerformDownload else {
             if webView === browser { status.text = "Navigation, popup or download blocked." }
             decisionHandler(.cancel); return
         }
+        if warp, navigationAction.targetFrame?.isMainFrame == true {
+            let session = generation
+            Task { @MainActor [weak self, weak webView] in
+                let ok = await Self.warpDetected()
+                guard let self, let webView, self.generation == session, self.warp,
+                      self.id(for: webView) != nil else { decisionHandler(.cancel); return }
+                guard ok else {
+                    decisionHandler(.cancel)
+                    self.lockWarp("WARP check failed. Browsing locked.")
+                    return
+                }
+                decisionHandler(.allow)
+            }
+            return
+        }
         decisionHandler(.allow)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        decisionHandler(ready && relay != nil && id(for: webView) != nil && Policy.allowed(navigationResponse.response.url) && navigationResponse.canShowMIMEType ? .allow : .cancel)
+        decisionHandler(ready && hasRoute && id(for: webView) != nil && Policy.allowed(navigationResponse.response.url) && navigationResponse.canShowMIMEType ? .allow : .cancel)
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard let id = id(for: webView), let url = webView.url, Policy.allowed(url) else { return }
@@ -590,10 +715,10 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if webView === browser { status.text = "Page or relay unavailable; no direct fallback."; progress.isHidden = true; refreshChrome() }
+        if webView === browser { status.text = "Page unavailable or blocked."; progress.isHidden = true; refreshChrome() }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if webView === browser { status.text = "Page or relay unavailable; no direct fallback."; progress.isHidden = true; refreshChrome() }
+        if webView === browser { status.text = "Page unavailable or blocked."; progress.isHidden = true; refreshChrome() }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard let id = id(for: webView) else { return }

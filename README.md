@@ -1,9 +1,16 @@
 # NULL
+
+## iPhone 0.2.2 • connection options
+
+Start locked. Choose an HTTPS CONNECT proxy or explicitly enable the optional Cloudflare WARP session. On the iPhone, first install the official 1.1.1.1 app, allow its VPN profile, and connect in full WARP mode. Then choose **Choose connection → Use Cloudflare WARP → Check WARP**. There is no embedded proxy password, VPN account, or hosting account.
+
+The WARP option depends on the phone VPN. It calls Cloudflare's HTTPS trace endpoint on activation and before main-frame navigations, including redirects, without sending the destination URL. A failed check, a detected network change or leaving the app clears the WARP session. The trace result is a point-in-time signal. It cannot enforce a network kill switch, verify every WebKit subresource, or guarantee that a connection drop never reveals the mobile IP. Cloudflare sees the source IP. Use the explicit HTTPS proxy mode if you require WebKit's no-fallback proxy configuration. Windows retains the HTTPS proxy requirement.
+
 Private, personal surface-web browser. Windows x64 and iOS arm64.
 
 This is a private browser preview, **not an independently audited anonymity browser**.
-No Tor, account, custom backend, advertising SDK or app analytics. This strict build requires a trusted HTTPS CONNECT relay configured by the user; the browser stays locked rather than intentionally browsing directly. No proxy server or credentials are supplied.
-It makes no application-level HTTP requests other than explicitly requested browsing.
+No Tor, account, custom backend, advertising SDK or app analytics. Windows requires an HTTPS CONNECT proxy. iOS also offers the WARP session described above. No proxy server or credentials are supplied.
+WARP checks contact Cloudflare only when that mode is selected.
 OS, engine and websites may still make network requests and retain logs.
 
 ## Download

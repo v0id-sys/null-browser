@@ -1,3 +1,7 @@
+## iPhone 0.2.2 update
+
+The original HTTPS proxy mode below still uses WebKit with direct failover disabled. The optional iPhone WARP mode depends on the system VPN and contacts Cloudflare before activation and main-frame navigations. It clears the session on a detected path change, failed check or loss of app focus. VPN drops and split routing can expose the IP between checks. This mode is opt-in, has no in-app kill switch and cannot promise anonymity.
+
 # Privacy boundaries and verification checklist
 
 ## Intended controls in v0.2.1
