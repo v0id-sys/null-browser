@@ -425,8 +425,8 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.userContentController.add(filter)
         let web = WKWebView(frame: .zero, configuration: configuration)
-        // One generic label across devices. Omit model, iOS build and app version.
-        web.customUserAgent = "Mozilla/5.0 (Mobile) AppleWebKit (KHTML, like Gecko)"
+        // Use a consistent Linux desktop label. Other WebKit signals may still reveal the OS.
+        web.customUserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true

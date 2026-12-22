@@ -28,8 +28,8 @@ The SOCKS listener binds only 127.0.0.1 on a random OS-assigned port while Tor i
 
 The SOCKS parser is tested offline for blocked hostnames, commands and ports. The Tor client bootstraps before the listener is exposed and opens a test TLS-port stream through Tor; this does not establish that every OS request is routed. Visit https://check.torproject.org/ inside NULL to verify the actual exit route when connected. Avoid using this preview for sensitive activity until end-to-end transport and storage testing on the target device are complete. For stronger established desktop browser anonymity use the official Tor Browser.
 
-## iPhone session cleanup in 0.3.1
+## iPhone session cleanup in 0.3.2
 
-The tab sheet uses numbered placeholders and does not retain website titles or URLs. The standard user-agent label omits device model, OS build and app version. A generic label may affect compatibility or itself be distinctive. It cannot prevent fingerprinting. Active page URLs remain necessary for navigation and restoring evicted tabs until the session ends.
+The tab sheet uses numbered placeholders and does not retain website titles or URLs. On iOS the HTTP user agent identifies a Linux desktop running WebKit. This can trigger desktop layouts. It does not change JavaScript platform signals, touch support or the rendering engine, so the combination may itself be distinctive. It cannot prevent fingerprinting. Active page URLs remain necessary for navigation and restoring evicted tabs until the session ends.
 
 On loss of focus, NULL covers the window including any sheet, dismisses the sheet, clears the address field and undo history, requests WebKit data removal, releases tab views, and stops the local worker. Rust overwrites owned URL and title buffers before replacement or drop and clears returned C string buffers when released. The OS, WebKit and intermediate copies can retain data. These changes do not establish forensic erasure. The Tor state and visibility limitations above still apply.
