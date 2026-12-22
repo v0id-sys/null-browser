@@ -47,8 +47,7 @@ private enum Policy {
 
 private struct TabRow {
     let id: UInt32
-    let title: String
-    let url: String
+    let hasPage: Bool
     let selected: Bool
 }
 
@@ -72,11 +71,11 @@ private final class TabsController: UITableViewController {
         let row = rows[indexPath.row]
         let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
         cell.backgroundColor = Palette.chrome
-        cell.textLabel?.text = row.title
+        cell.textLabel?.text = "Private tab \(indexPath.row + 1)"
         cell.textLabel?.textColor = .white
-        cell.detailTextLabel?.text = URL(string: row.url)?.host ?? "Start page"
+        cell.detailTextLabel?.text = row.hasPage ? "Website" : "Start page"
         cell.detailTextLabel?.textColor = Palette.muted
-        cell.imageView?.image = UIImage(systemName: row.url.isEmpty ? "square.grid.2x2" : "globe")
+        cell.imageView?.image = UIImage(systemName: row.hasPage ? "globe" : "square.grid.2x2")
         cell.imageView?.tintColor = Palette.accent
         cell.accessoryType = row.selected ? .checkmark : .none
         cell.tintColor = Palette.accent
@@ -153,6 +152,11 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         address.autocapitalizationType = .none
         address.autocorrectionType = .no
         address.spellCheckingType = .no
+        address.smartQuotesType = .no
+        address.smartDashesType = .no
+        address.smartInsertDeleteType = .no
+        address.inlinePredictionType = .no
+        address.textContentType = nil
         address.keyboardType = .webSearch
         address.returnKeyType = .go
         address.clearButtonMode = .whileEditing
@@ -296,21 +300,41 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         ])
     }
     @objc private func hidePreview() {
-        view.bringSubviewToFront(cover)
+        // Cover presented sheets as well as the root view before app-switcher capture.
+        if let window = view.window {
+            cover.frame = window.bounds
+            window.addSubview(cover)
+        } else {
+            view.bringSubviewToFront(cover)
+        }
         cover.isHidden = false
+        if let nav = presentedViewController as? UINavigationController,
+           let tabs = nav.topViewController as? TabsController {
+            tabs.rows.removeAll()
+            tabs.onSelect = nil
+            tabs.onClose = nil
+            tabs.onAdd = nil
+            tabs.tableView.reloadData()
+        }
+        presentedViewController?.dismiss(animated: false)
         lockTor("Private session cleared. Reconnect Tor to continue.")
     }
-    @objc private func showPreview() { cover.isHidden = true }
+    @objc private func showPreview() {
+        cover.isHidden = true
+        cover.removeFromSuperview()
+        cover.frame = view.bounds
+        view.addSubview(cover)
+    }
 
     private func tabURL(_ id: UInt32) -> String { Policy.take(null_tabs_url(deck, id)) ?? "" }
-    private func tabTitle(_ id: UInt32) -> String { Policy.take(null_tabs_title(deck, id)) ?? "New tab" }
-    private func updateTab(_ id: UInt32, url: String, title: String) {
+    private func updateTab(_ id: UInt32, url: String) {
+        let title = url.isEmpty ? "New tab" : "Private tab"
         _ = url.withCString { u in title.withCString { t in null_tabs_set(deck, id, u, t) } }
     }
     private func rows() -> [TabRow] {
         (0..<null_tabs_count(deck)).map { index in
             let id = null_tabs_id(deck, index)
-            return TabRow(id: id, title: tabTitle(id), url: tabURL(id), selected: id == active)
+            return TabRow(id: id, hasPage: !tabURL(id).isEmpty, selected: id == active)
         }
     }
     private func id(for web: WKWebView) -> UInt32? { views.first(where: { $0.value === web })?.key }
@@ -340,10 +364,16 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         for id in Array(views.keys) { evict(id) }
         null_tabs_free(deck)
         deck = null_tabs_new()
+        view.endEditing(true)
+        address.undoManager?.removeAllActions()
+        let oldStore = dataStore
         dataStore = .nonPersistent()
+        oldStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), since: .distantPast) {}
+        URLCache.shared.removeAllCachedResponses()
         refreshChrome()
         address.isEnabled = false
         address.text = ""
+        address.undoManager?.removeAllActions()
         startPage.isHidden = false
         status.text = "Preparing privacy filters…"
         guard hasRoute else {
@@ -395,6 +425,8 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         configuration.mediaTypesRequiringUserActionForPlayback = .all
         configuration.userContentController.add(filter)
         let web = WKWebView(frame: .zero, configuration: configuration)
+        // One generic label across devices. Omit model, iOS build and app version.
+        web.customUserAgent = "Mozilla/5.0 (Mobile) AppleWebKit (KHTML, like Gecko)"
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -473,7 +505,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
             return
         }
         view.endEditing(true)
-        updateTab(active, url: url.absoluteString, title: url.host ?? "Website")
+        updateTab(active, url: url.absoluteString)
         address.text = url.absoluteString
         attach(web)
         load(url, in: web)
@@ -491,7 +523,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     }
     @objc private func home() {
         evict(active)
-        updateTab(active, url: "", title: "New tab")
+        updateTab(active, url: "")
         activateTab()
     }
     @objc private func addTab() {
@@ -609,7 +641,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard let id = id(for: webView), let url = webView.url, Policy.allowed(url) else { return }
-        updateTab(id, url: url.absoluteString, title: url.host ?? "Website")
+        updateTab(id, url: url.absoluteString)
         if webView === browser {
             if !address.isFirstResponder { address.text = url.absoluteString }
             refreshChrome()
@@ -617,7 +649,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard let id = id(for: webView), let url = webView.url, Policy.allowed(url) else { return }
-        updateTab(id, url: url.absoluteString, title: webView.title ?? url.host ?? "Website")
+        updateTab(id, url: url.absoluteString)
         if webView === browser {
             if !address.isFirstResponder { address.text = url.absoluteString }
             status.text = sessionNote

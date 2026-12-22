@@ -2,6 +2,7 @@
 mod tor;
 use std::ffi::{c_char, CStr, CString};
 use url::Url;
+use zeroize::Zeroize;
 
 const TRACKERS: &[&str] = &[
     "doubleclick.net", "googlesyndication.com", "google-analytics.com",
@@ -116,7 +117,11 @@ pub extern "C" fn null_ios_rules() -> *mut c_char { result(Some(ios_rules())) }
 /// Pointer must be null or returned by this library, and freed exactly once.
 #[no_mangle]
 pub unsafe extern "C" fn null_free(ptr: *mut c_char) {
-    if !ptr.is_null() { drop(CString::from_raw(ptr)); }
+    if !ptr.is_null() {
+        // Recover ownership before clearing the NUL-terminated allocation.
+        let mut bytes = CString::from_raw(ptr).into_bytes_with_nul();
+        bytes.zeroize();
+    }
 }
 
 #[cfg(test)]
@@ -159,6 +164,15 @@ mod tests {
 // No page DOMs, disk history, thumbnail images, or unbounded caches in Rust.
 const MAX_TABS: usize = 24;
 struct Tab { id: u32, url: String, title: String }
+impl Tab {
+    fn wipe(&mut self) {
+        self.url.zeroize();
+        self.title.zeroize();
+    }
+}
+impl Drop for Tab {
+    fn drop(&mut self) { self.wipe(); }
+}
 pub struct NullTabs { tabs: Vec<Tab>, active: u32, next: u32 }
 impl NullTabs {
     fn new() -> Self {
@@ -188,6 +202,7 @@ impl NullTabs {
         if url.len() > 16384 || url.chars().any(char::is_control) ||
             (!url.is_empty() && !allowed(url)) { return false; }
         let Some(tab) = self.tabs.iter_mut().find(|t| t.id == id) else { return false; };
+        tab.wipe();
         tab.url = url.to_owned();
         let title: String = title.chars().filter(|c| !c.is_control()).take(160).collect();
         tab.title = if title.trim().is_empty() { "New tab".into() } else { title };
@@ -273,6 +288,16 @@ mod browser_tests {
         assert!(omnibox("file:///tmp/secret").is_none());
         assert!(omnibox("javascript:alert(1)").is_none());
         assert!(omnibox("https://doubleclick.net/").is_none());
+    }
+    #[test] fn clear_owned_tab_buffers() {
+        let mut deck = NullTabs::new();
+        let id = deck.active;
+        assert!(deck.set(id, "https://example.org/?s=private", "private title"));
+        deck.tabs[0].wipe();
+        assert!(deck.tabs[0].url.is_empty() && deck.tabs[0].title.is_empty());
+        assert!(deck.set(id, "https://example.org/", "replacement"));
+        assert_eq!(deck.tabs[0].title, "replacement");
+        unsafe { null_free(null_tabs_url(&deck, id)); null_free(null_tabs_title(&deck, id)); }
     }
     #[test] fn bounded_tabs_and_close() {
         let mut d=NullTabs::new(); let first=d.active;
