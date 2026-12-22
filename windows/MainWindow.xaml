@@ -49,7 +49,7 @@
   <Grid Grid.Row="4" Background="#101218">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock x:Name="Status" Text="Starting privacy controls…" TextWrapping="Wrap" Foreground="#999DA9" VerticalAlignment="Center" Margin="12,7"/>
-   <TextBlock x:Name="ScriptStatus" Grid.Column="1" Text="Relay required" Foreground="#FF6471" VerticalAlignment="Center" Margin="8,7,12,7" FontWeight="Medium"/>
+   <TextBlock x:Name="ScriptStatus" Grid.Column="1" Text="Tor required" Foreground="#FF6471" VerticalAlignment="Center" Margin="8,7,12,7" FontWeight="Medium"/>
   </Grid>
  </Grid>
 </Window>

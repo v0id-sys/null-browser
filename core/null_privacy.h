@@ -6,7 +6,6 @@ uint8_t null_allowed(const char *input);
 char *null_ios_rules(void);
 void null_free(char *ptr);
 typedef struct NullTabs NullTabs;
-char *null_relay_endpoint(const char *input);
 char *null_omnibox(const char *input);
 NullTabs *null_tabs_new(void);
 void null_tabs_free(NullTabs *deck);

@@ -1,4 +1,4 @@
-# NULL Browser 0.3.0 — embedded Tor preview
+# NULL Browser 0.3.3 — embedded Tor preview
 
 NULL is a small personal browser built around a Rust policy and Tor client, with a UIKit/WebKit interface on iPhone and WPF/WebView2 on Windows. It opens ordinary HTTPS websites over Tor. No external VPN app, hosted relay, Tor Browser installation, or account is required for this build.
 

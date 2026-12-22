@@ -41,10 +41,18 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   ios:
-    runs-on: macos-15
-    needs: privacy-tests
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ios-tor-v1-${{ hashFiles('core/Cargo.toml') }}-${{ github.sha }}
+          restore-keys: |
+            ios-tor-v1-${{ hashFiles('core/Cargo.toml') }}-
       - name: Compile Rust core
         run: |
           rustup update stable
@@ -52,7 +60,8 @@ jobs:
           cargo +stable rustc --manifest-path core/Cargo.toml --lib --release --target aarch64-apple-ios --crate-type staticlib
       - name: Generate Xcode project
         run: |
-          brew install xcodegen
+          command -v xcodegen || brew install xcodegen
+          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" ios/Info.plist
           cd ios
           xcodegen generate
       - name: Build unsigned iOS device app
@@ -64,6 +73,8 @@ jobs:
           cp -R dist/DerivedData/Build/Products/Release-iphoneos/NULL.app dist/ios/Payload/
           test -f dist/ios/Payload/NULL.app/NULL
           cd dist/ios
+          test "$(plutil -extract NULLTransport raw Payload/NULL.app/Info.plist)" = Tor
+          test "$(plutil -extract CFBundleVersion raw Payload/NULL.app/Info.plist)" = "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
           zip -qr NULL-unsigned.ipa Payload
           shasum -a 256 NULL-unsigned.ipa > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -95,7 +106,7 @@ jobs:
   publish-ios:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    needs: ios
+    needs: [ios, privacy-tests]
     permissions:
       contents: write
     steps:
@@ -117,4 +128,4 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: null-ios-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "NULL iOS build ${GITHUB_RUN_NUMBER}" --notes "NULL 0.3.2 privacy preview with a Linux desktop user agent on iOS, an embedded Arti Rust client, full HTTPS-only Tor routing, nonpersistent website data and iPhone session clearing on background. Physical-device Tor and leak testing pending; no guarantees against OS access. Use your own valid signing identity." unsigned/NULL-unsigned.ipa unsigned/SHA256SUMS.txt resign-ready/NULL-resign-ready.ipa resign-ready/RESIGN-SHA256SUMS.txt
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "NULL iOS build ${GITHUB_RUN_NUMBER}" --notes "NULL 0.3.3 privacy preview with a Linux desktop user agent on iOS, an embedded Arti Rust client, full HTTPS-only Tor routing, nonpersistent website data and iPhone session clearing on background. Physical-device Tor and leak testing pending; no guarantees against OS access. Use your own valid signing identity." unsigned/NULL-unsigned.ipa unsigned/SHA256SUMS.txt resign-ready/NULL-resign-ready.ipa resign-ready/RESIGN-SHA256SUMS.txt

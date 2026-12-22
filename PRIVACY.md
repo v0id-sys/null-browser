@@ -1,4 +1,4 @@
-# NULL privacy and threat model (0.3.0)
+# NULL privacy and threat model (0.3.3)
 
 NULL is a personal Tor-routed browser preview. It is designed to avoid retaining a browsing-history database and to require Tor for normal website connections. It cannot make an iPhone, Windows PC or user completely unidentifiable.
 
