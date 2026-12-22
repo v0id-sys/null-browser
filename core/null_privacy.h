@@ -19,4 +19,7 @@ uint32_t null_tabs_close(NullTabs *deck, uint32_t id);
 char *null_tabs_url(const NullTabs *deck, uint32_t id);
 char *null_tabs_title(const NullTabs *deck, uint32_t id);
 uint8_t null_tabs_set(NullTabs *deck, uint32_t id, const char *url, const char *title);
+uint8_t null_tor_start(const char *root);
+int32_t null_tor_status(void);
+void null_tor_stop(void);
 #endif

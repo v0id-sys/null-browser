@@ -1,6 +1,6 @@
 [package]
 name = "null_privacy"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 publish = false
 
@@ -8,9 +8,11 @@ publish = false
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
-url = "=2.5.4"
+url = "2.5"
+arti-client = { version = "=0.48.0", default-features = false, features = ["tokio", "native-tls", "static-sqlite", "compression"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 
 [profile.release]
-lto = true
-codegen-units = 1
+lto = "thin"
+codegen-units = 8
 strip = "debuginfo"

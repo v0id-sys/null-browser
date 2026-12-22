@@ -1,4 +1,5 @@
 //! Shared NULL privacy policy. No network, storage, logging or device access.
+mod tor;
 use std::ffi::{c_char, CStr, CString};
 use url::Url;
 

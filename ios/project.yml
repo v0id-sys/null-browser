@@ -19,7 +19,7 @@ targets:
         SWIFT_VERSION: "5.0"
         SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/../core/null_privacy.h"
         LIBRARY_SEARCH_PATHS: "$(SRCROOT)/../core/target/aarch64-apple-ios/release"
-        OTHER_LDFLAGS: ["$(SRCROOT)/../core/target/aarch64-apple-ios/release/libnull_privacy.a", "-framework", "Security", "-framework", "SystemConfiguration", "-liconv", "-lresolv"]
+        OTHER_LDFLAGS: ["$(SRCROOT)/../core/target/aarch64-apple-ios/release/libnull_privacy.a", "-framework", "Security", "-framework", "SystemConfiguration", "-framework", "CoreFoundation", "-framework", "Foundation", "-liconv", "-lresolv"]
         CODE_SIGNING_ALLOWED: NO
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: YES

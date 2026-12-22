@@ -17,13 +17,19 @@ public partial class MainWindow : Window
     private CoreWebView2Environment? environment;
     private string? sessionDirectory;
     private bool ready, busy, closing;
-    private string? relay;
+    private string? relay; // internal loopback SOCKS endpoint; no external proxies
+    private System.Windows.Threading.DispatcherTimer? torMonitor;
+    private bool connectingTor;
     private int blocked;
     private uint Active => null_tabs_active(deck);
     private WebView2? Browser => pages.GetValueOrDefault(Active);
 
     [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
-    private static extern IntPtr null_relay_endpoint([MarshalAs(UnmanagedType.LPUTF8Str)] string input);
+    private static extern byte null_tor_start([MarshalAs(UnmanagedType.LPUTF8Str)] string root);
+    [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int null_tor_status();
+    [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void null_tor_stop();
     [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr null_omnibox([MarshalAs(UnmanagedType.LPUTF8Str)] string input);
     [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -56,7 +62,7 @@ public partial class MainWindow : Window
     public MainWindow() => InitializeComponent();
     private async void OnLoaded(object sender, RoutedEventArgs e) => await StartSession();
     private void ShowStatus(string message) => Status.Text = message;
-    private string SessionNote => relay == null ? "Relay required · browsing locked" : $"HTTPS relay configured · {blocked} filtered requests · JavaScript off";
+    private string SessionNote => relay == null ? "Tor required · browsing locked" : $"Tor route · {blocked} filtered requests · JavaScript off";
     private static bool Allowed(string input) {
         try { return null_allowed(input) == 1; } catch { return false; }
     }
@@ -80,9 +86,9 @@ public partial class MainWindow : Window
         ForwardButton.IsEnabled = ready && !busy && Browser?.CanGoForward == true;
         ReloadButton.IsEnabled = ready && !busy && Browser != null;
         if (deck == IntPtr.Zero || closing) return;
-        ScriptStatus.Text = relay == null ? "Relay required" : "Relay configured";
-        HomeDescription.Text = relay == null ? "A trusted HTTPS relay is required to browse. NULL does not use a direct connection." : "Search or enter a website to browse using your configured relay.";
-        HomeAction.Content = relay == null ? "Configure relay" : "Search the web     Ctrl+L";
+        ScriptStatus.Text = relay == null ? "Tor required" : "Tor connected";
+        HomeDescription.Text = relay == null ? "Connect to Tor to browse ordinary HTTPS websites. Direct browsing is disabled." : "Search or enter a website to browse through Tor.";
+        HomeAction.Content = relay == null ? "Connect to Tor" : "Search the web     Ctrl+L";
         TabStrip.Children.Clear();
         for (uint index = 0; index < null_tabs_count(deck); index++) {
             uint id = null_tabs_id(deck, index);
@@ -121,12 +127,12 @@ public partial class MainWindow : Window
             Address.Clear();
             if (!Allowed("https://example.org/") || Allowed("http://example.org/") || Allowed("https://doubleclick.net/"))
                 throw new InvalidOperationException("Privacy policy unavailable.");
-            if (relay == null) { ShowStatus("Relay required · browsing locked"); return; }
+            if (relay == null || null_tor_status() <= 0) { ShowStatus("Tor required · browsing locked"); return; }
             // Refuse externally supplied command-line overrides that may alter the explicit proxy.
             if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")))
                 throw new InvalidOperationException("External browser flags present.");
             sessionDirectory = Path.Combine(Path.GetTempPath(), "NULL-session-" + Guid.NewGuid().ToString("N"));
-            var options = new CoreWebView2EnvironmentOptions("--disable-background-networking --disable-sync --no-first-run --disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=" + relay + " --proxy-bypass-list=\"<-loopback>\"");
+            var options = new CoreWebView2EnvironmentOptions("--disable-background-networking --disable-sync --no-first-run --disable-quic --dns-prefetch-disable --disable-component-update --disable-extensions --force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=" + relay + " --host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE 127.0.0.1\" --proxy-bypass-list=\"<-loopback>\"");
             options.EnableTrackingPrevention = true;
             environment = await CoreWebView2Environment.CreateAsync(null, sessionDirectory, options);
             if (closing) return;
@@ -134,7 +140,7 @@ public partial class MainWindow : Window
             ShowStatus(SessionNote);
         } catch {
             await DisposeSession();
-            ShowStatus("Relay or privacy controls could not initialize. Browsing is locked.");
+            ShowStatus("Tor or privacy controls could not initialize. Browsing is locked.");
         } finally {
             SetBusy(false);
         }
@@ -142,7 +148,7 @@ public partial class MainWindow : Window
 
     private async Task<WebView2?> GetPage(uint id)
     {
-        if (!ready || closing || relay == null || environment == null) return null;
+        if (!ready || closing || relay == null || null_tor_status() <= 0 || environment == null) return null;
         if (pages.TryGetValue(id, out var cached)) { Touch(id); return cached; }
         while (pages.Count >= 2) { Evict(recentlyUsed[0]); }
         var env = environment;
@@ -170,13 +176,13 @@ public partial class MainWindow : Window
             core.DownloadStarting += (_, e) => { e.Cancel = true; e.Handled = true; };
             core.NewWindowRequested += (_, e) => { e.Handled = true; if (id == Active) ShowStatus("Popup blocked."); };
             core.NavigationStarting += (_, e) => {
-                if (!Allowed(e.Uri)) { e.Cancel = true; if (id == Active) ShowStatus("Navigation blocked by privacy policy."); }
+                if (null_tor_status() <= 0 || !Allowed(e.Uri)) { e.Cancel = true; if (id == Active) ShowStatus("Navigation blocked by privacy policy."); }
                 else if (id == Active) Progress.Visibility = Visibility.Visible;
             };
-            core.FrameNavigationStarting += (_, e) => { if (!Allowed(e.Uri)) e.Cancel = true; };
+            core.FrameNavigationStarting += (_, e) => { if (null_tor_status() <= 0 || !Allowed(e.Uri)) e.Cancel = true; };
             core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
             core.WebResourceRequested += (_, e) => {
-                if (!Allowed(e.Request.Uri)) {
+                if (null_tor_status() <= 0 || !Allowed(e.Request.Uri)) {
                     e.Response = env.CreateWebResourceResponse(null, 403, "Blocked by NULL", "Content-Type: text/plain");
                     blocked++;
                 } else {
@@ -197,7 +203,7 @@ public partial class MainWindow : Window
             core.NavigationCompleted += (_, e) => {
                 if (id == Active && !closing) {
                     Progress.Visibility = Visibility.Collapsed;
-                    ShowStatus(e.IsSuccess ? SessionNote : "Page or relay unavailable; no direct fallback.");
+                    ShowStatus(e.IsSuccess ? SessionNote : "Page or Tor unavailable; no direct fallback.");
                     RefreshChrome();
                 }
             };
@@ -289,47 +295,62 @@ public partial class MainWindow : Window
     }
     private async void NewTabClick(object sender, RoutedEventArgs e) => await NewTab();
     private async void FocusAddressClick(object sender, RoutedEventArgs e) {
-        if (relay == null) await ConfigureRelay();
+        if (relay == null) await ConnectTor();
         else { Address.Focus(); Address.SelectAll(); }
     }
-    private async Task ConfigureRelay() {
-        if (busy || closing) return;
-        var dialog = new Window { Title = "Trusted HTTPS relay", Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            SizeToContent = SizeToContent.Height, Width = 440, ResizeMode = ResizeMode.NoResize, Background = Brush("#101218"), Foreground = Brushes.White };
-        var stack = new StackPanel { Margin = new Thickness(22) };
-        stack.Children.Add(new TextBlock { Text = "Use an HTTPS CONNECT proxy you own or trust.", FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
-        stack.Children.Add(new TextBlock { Text = "NULL will not browse without a relay. The relay operator still sees your IP. No free proxy is bundled.", Margin = new Thickness(0,10,0,12), Foreground = Brush("#A5A7B2"), TextWrapping = TextWrapping.Wrap });
-        var input = new TextBox { Text = relay ?? "", Margin = new Thickness(0,0,0,10), Padding = new Thickness(10), Foreground = Brushes.White, Background = Brush("#20232D"), ToolTip = "relay.example.com:443" };
-        stack.Children.Add(input);
-        var status = new TextBlock { Foreground = Brush("#FF6471"), TextWrapping = TextWrapping.Wrap };
-        stack.Children.Add(status);
-        var save = new Button { Content = "Use relay", Background = Brush("#FF4054"), Foreground = Brush("#08090D"), IsDefault = true, Margin = new Thickness(0,12,0,0) };
-        stack.Children.Add(save);
-        string? chosen = null;
-        save.Click += (_, _) => {
-            chosen = Take(null_relay_endpoint(input.Text));
-            if (chosen == null) { status.Text = "Enter a valid HTTPS relay host and port (no username or password in the URL)."; return; }
-            dialog.DialogResult = true;
-        };
-        dialog.Content = stack;
-        if (dialog.ShowDialog() == true && chosen != null) {
-            relay = chosen;
+    private async Task ConnectTor() {
+        if (busy || closing || connectingTor || relay != null) return;
+        connectingTor = true;
+        SetBusy(true);
+        try {
+            string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NULL", "Tor");
+            Directory.CreateDirectory(root);
+            if (null_tor_start(root) != 1) { ShowStatus("Tor is stopping or could not start. Wait and retry."); return; }
+            ShowStatus("Connecting to Tor. First connection can take a few minutes…");
+            int port;
+            while ((port = null_tor_status()) == 0 && !closing) await Task.Delay(500);
+            if (closing || port <= 0 || port > 65535) {
+                null_tor_stop();
+                ShowStatus("Tor unavailable. Browsing locked. Try again.");
+                return;
+            }
+            relay = $"socks5://127.0.0.1:{port}";
+        } catch {
+            null_tor_stop(); relay = null;
+            ShowStatus("Tor could not initialize. Browsing locked.");
+        } finally { connectingTor = false; SetBusy(false); }
+        if (relay == null || closing) return;
+        await StartSession();
+        torMonitor?.Stop();
+        torMonitor = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        torMonitor.Tick += async (_,_) => {
+            if (closing || busy || relay == null || null_tor_status() > 0) return;
+            torMonitor?.Stop();
+            relay = null;
+            null_tor_stop();
             await StartSession();
-        }
+            ShowStatus("Tor stopped. Browsing locked.");
+        };
+        torMonitor.Start();
     }
     private void PrivacyClick(object sender, RoutedEventArgs e) {
         var menu = new ContextMenu();
-        menu.Items.Add(new MenuItem { Header = "HTTPS relay required · JavaScript off", IsEnabled = false });
-        var configure = new MenuItem { Header = relay == null ? "Configure trusted HTTPS relay" : "Change trusted HTTPS relay" };
-        configure.Click += async (_, _) => await ConfigureRelay();
-        var clear = new MenuItem { Header = "Clear all tabs and session" };
-        clear.Click += async (_, _) => {
-            if (MessageBox.Show("Close all tabs and discard temporary website data?", "Clear session", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) await StartSession();
-        };
-        menu.Items.Add(configure); menu.Items.Add(clear);
-        if (relay != null) {
-            var disconnect = new MenuItem { Header = "Disconnect relay and lock browsing" };
-            disconnect.Click += async (_, _) => { relay = null; await StartSession(); };
+        menu.Items.Add(new MenuItem { Header = "Tor only · JavaScript off", IsEnabled = false });
+        if (relay == null) {
+            var connect = new MenuItem { Header = "Connect to Tor" };
+            connect.Click += async (_, _) => await ConnectTor();
+            menu.Items.Add(connect);
+        } else {
+            var clear = new MenuItem { Header = "Clear tabs and website data" };
+            clear.Click += async (_, _) => {
+                if (MessageBox.Show("Close all tabs and discard temporary website data?", "Clear session", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) await StartSession();
+            };
+            menu.Items.Add(clear);
+            var disconnect = new MenuItem { Header = "Disconnect Tor and lock browsing" };
+            disconnect.Click += async (_, _) => {
+                torMonitor?.Stop();
+                null_tor_stop(); relay = null; await StartSession();
+            };
             menu.Items.Add(disconnect);
         }
         menu.PlacementTarget = PrivacyButton; menu.IsOpen = true;
@@ -344,6 +365,7 @@ public partial class MainWindow : Window
     private async void OnClosing(object? sender, CancelEventArgs e) {
         if (closing) return;
         e.Cancel = true; closing = true; ready = false;
+        torMonitor?.Stop(); null_tor_stop();
         while (busy) await Task.Delay(50);
         await DisposeSession();
         if (deck != IntPtr.Zero) { null_tabs_free(deck); deck = IntPtr.Zero; }
