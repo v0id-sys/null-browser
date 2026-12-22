@@ -11,6 +11,8 @@ Open **Actions → Build private browser → latest successful run → Artifacts
 - **NULL-Windows-x64**: extract the ZIP and launch NULL.exe. Windows 10/11 x64 and the Microsoft Edge WebView2 Evergreen Runtime are required. The EXE is unsigned; verify SHA256SUMS.txt before use. Keep any accompanying runtime files beside it.
 - **NULL-iOS-unsigned**: extract NULL-unsigned.ipa. It must be signed with your own valid Apple provisioning profile/certificate, or a sideloading app you trust, before it will install on an iPhone. Do not upload signing keys, account credentials or provisioning profiles to this repo. The iOS app targets iOS 16+ and arm64, including iPhone 14 Pro Max.
 
+- **NULL-iOS-resign-ready**: alternate package with a locally verified ad-hoc signature. It is prepared for re-signing tools that expect an existing Mach-O signature. It is still **not installable without a valid Apple signing identity and matching provisioning profile**. Prefer a locally controlled signer rather than sending the private binary to a third-party signing service.
+
 Artifacts expire after 30 days; rerun the manually dispatchable build to regenerate them. No public releases or package hosting are configured.
 
 ## Use

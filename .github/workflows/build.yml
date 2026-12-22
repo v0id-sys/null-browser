@@ -70,3 +70,21 @@ jobs:
             dist/ios/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+      - name: Prepare alternate pre-signed IPA for re-signing tools
+        run: |
+          APP=dist/ios/Payload/NULL.app
+          xcrun lipo -verify_arch arm64 "$APP/NULL"
+          codesign --force --sign - --timestamp=none "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          codesign --display --verbose=4 "$APP"
+          cd dist/ios
+          zip -qry NULL-resign-ready.ipa Payload
+          shasum -a 256 NULL-resign-ready.ipa > RESIGN-SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NULL-iOS-resign-ready
+          path: |
+            dist/ios/NULL-resign-ready.ipa
+            dist/ios/RESIGN-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
