@@ -1,5 +1,6 @@
 import UIKit
 import WebKit
+import Network
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -37,6 +38,10 @@ private enum Policy {
         return url.absoluteString.withCString { null_allowed($0) == 1 }
     }
     static func rules() -> String? { take(null_ios_rules()) }
+    static func relay(_ text: String) -> URL? {
+        guard let value = text.withCString({ take(null_relay_endpoint($0)) }) else { return nil }
+        return URL(string: value)
+    }
 }
 
 private struct TabRow {
@@ -100,7 +105,10 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     private var filter: WKContentRuleList?
     private var generation = UUID()
     private var ready = false
-    private var scripts = false
+    private let scripts = false
+    private var relay: URL?
+    private var relayUser = ""
+    private var relayPassword = ""
     private var active: UInt32 { null_tabs_active(deck) }
     private var browser: WKWebView? { views[active] }
     private var progressObservation: NSKeyValueObservation?
@@ -112,6 +120,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
     private let privacy = UILabel()
     private let progress = UIProgressView(progressViewStyle: .bar)
     private let cover = UIView()
+    private var startButton: UIButton?
     private lazy var backButton = icon("chevron.left", "Back", #selector(back))
     private lazy var forwardButton = icon("chevron.right", "Forward", #selector(forward))
     private lazy var reloadButton = icon("arrow.clockwise", "Reload", #selector(reload))
@@ -251,19 +260,20 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         heading.textColor = .white
         heading.textAlignment = .center
         let description = UILabel()
-        description.text = "Search or enter a website to begin.\nNo browsing history is saved by NULL."
+        description.text = "A trusted HTTPS relay is required to browse.\nNULL does not use a direct connection."
         description.textColor = Palette.muted
         description.font = .systemFont(ofSize: 14)
         description.numberOfLines = 0
         description.textAlignment = .center
         var config = UIButton.Configuration.filled()
-        config.title = "Search the web"
+        config.title = "Configure relay"
         config.image = UIImage(systemName: "magnifyingglass")
         config.imagePadding = 10
         config.baseBackgroundColor = Palette.panel
         config.baseForegroundColor = .white
         config.cornerStyle = .large
-        let search = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.address.becomeFirstResponder() })
+        let search = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.startAction() })
+        startButton = search
         search.heightAnchor.constraint(equalToConstant: 49).isActive = true
         let card = UIStackView(arrangedSubviews: [mark, heading, description, search])
         card.axis = .vertical
@@ -329,6 +339,21 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         address.text = ""
         startPage.isHidden = false
         status.text = "Preparing privacy filters…"
+        guard let relay else {
+            status.text = "Relay required · browsing locked"
+            refreshChrome()
+            return
+        }
+        guard #available(iOS 17.0, *), let host = relay.host,
+              let port = NWEndpoint.Port(rawValue: UInt16(relay.port ?? 443)) else {
+            status.text = "Secure proxy unavailable on this device; browsing locked."
+            return
+        }
+        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(host), port: port)
+        var proxy = ProxyConfiguration(httpCONNECTProxy: endpoint, tlsOptions: NWProtocolTLS.Options())
+        proxy.allowFailover = false
+        if !relayUser.isEmpty { proxy.applyCredential(username: relayUser, password: relayPassword) }
+        dataStore.proxyConfigurations = [proxy]
         guard let rules = Policy.rules(), Policy.allowed(URL(string: "https://example.org/")), !Policy.allowed(URL(string: "http://example.org/")) else {
             status.text = "Privacy policy unavailable; browsing disabled."
             return
@@ -345,7 +370,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
             }
         }
     }
-    private var sessionNote: String { scripts ? "Private session · JavaScript on · IP visible" : "Private session · JavaScript off · IP visible" }
+    private var sessionNote: String { relay == nil ? "Relay required · browsing locked" : "HTTPS relay configured · JavaScript off" }
     private func makeBrowser(for id: UInt32) -> WKWebView? {
         guard ready, let filter else { return nil }
         if let previous = views[id] { touch(id); return previous }
@@ -399,7 +424,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         progress.isHidden = true
         for web in views.values { web.removeFromSuperview() }
         address.text = tabURL(active)
-        status.text = ready ? sessionNote : "Preparing privacy filters…"
+        status.text = ready ? sessionNote : relay == nil ? "Relay required · browsing locked" : "Preparing privacy filters…"
         if let web = views[active] {
             touch(active)
             attach(web)
@@ -415,7 +440,11 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         backButton.isEnabled = browser?.canGoBack == true
         forwardButton.isEnabled = browser?.canGoForward == true
         reloadButton.isEnabled = browser != nil
-        privacy.text = scripts ? "Private · JS on" : "Private · JS off"
+        privacy.text = relay == nil ? "Relay required" : "Relay configured"
+        if var config = startButton?.configuration {
+            config.title = relay == nil ? "Configure relay" : "Search the web"
+            startButton?.configuration = config
+        }
         var c = tabsButton.configuration ?? .plain()
         c.title = String(null_tabs_count(deck))
         c.imagePadding = 4
@@ -423,6 +452,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         tabsButton.accessibilityLabel = "\(null_tabs_count(deck)) private tabs"
     }
     @objc private func navigate() {
+        guard relay != nil else { configureRelay(); return }
         guard ready, let url = Policy.prepare(address.text ?? ""), let web = makeBrowser(for: active) else {
             status.text = "Enter a valid website or search term."
             return
@@ -474,28 +504,64 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         if let sheet = nav.sheetPresentationController { sheet.detents = [.medium(), .large()]; sheet.prefersGrabberVisible = true }
         present(nav, animated: true)
     }
+    private func startAction() {
+        if relay == nil { configureRelay() } else { address.becomeFirstResponder() }
+    }
+    private func configureRelay() {
+        let alert = UIAlertController(title: "Trusted HTTPS relay", message: "Enter an HTTPS CONNECT proxy you own or trust. This is not a free proxy service. Your address and credentials stay in memory; direct browsing is locked without a relay.", preferredStyle: .alert)
+        alert.addTextField { field in
+            field.placeholder = "relay.example.com:443"
+            field.text = self.relay?.absoluteString
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+            field.keyboardType = .URL
+        }
+        alert.addTextField { field in
+            field.placeholder = "Username (optional)"
+            field.autocapitalizationType = .none
+            field.autocorrectionType = .no
+        }
+        alert.addTextField { field in
+            field.placeholder = "Password (optional)"
+            field.isSecureTextEntry = true
+        }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: "Use relay", style: .default) { [weak self, weak alert] _ in
+            guard let self, let fields = alert?.textFields,
+                  let url = Policy.relay(fields[0].text ?? "") else {
+                self?.status.text = "Enter a valid HTTPS relay address. Direct browsing is blocked."
+                return
+            }
+            self.relay = url
+            self.relayUser = fields[1].text ?? ""
+            self.relayPassword = fields[2].text ?? ""
+            self.resetSession()
+        })
+        present(alert, animated: true)
+    }
     @objc private func showSettings() {
-        let menu = UIAlertController(title: "Privacy", message: "HTTPS only · known tracker blocking · temporary website data. Websites can still see your IP. Two live pages maximum; older tabs reopen from their last address.", preferredStyle: .actionSheet)
-        menu.addAction(UIAlertAction(title: scripts ? "Turn JavaScript off" : "Allow JavaScript for a new session", style: .default) { [weak self] _ in self?.confirmReset(changeScripts: true) })
-        menu.addAction(UIAlertAction(title: "Close all tabs and clear session", style: .destructive) { [weak self] _ in self?.confirmReset(changeScripts: false) })
+        let menu = UIAlertController(title: "Relay & privacy", message: "A TLS-protected relay is mandatory; WebKit's direct fallback is disabled. JavaScript remains off to reduce script and WebRTC exposure. The relay operator can see your IP. Device and engine traffic are not an anonymity guarantee.", preferredStyle: .actionSheet)
+        menu.addAction(UIAlertAction(title: relay == nil ? "Configure trusted HTTPS relay" : "Change trusted HTTPS relay", style: .default) { [weak self] _ in self?.configureRelay() })
+        menu.addAction(UIAlertAction(title: "Clear tabs and session", style: .destructive) { [weak self] _ in self?.confirmReset(removeRelay: false) })
+        if relay != nil { menu.addAction(UIAlertAction(title: "Disconnect relay and lock browsing", style: .destructive) { [weak self] _ in self?.confirmReset(removeRelay: true) }) }
         menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         menu.popoverPresentationController?.sourceView = settingsButton
         menu.popoverPresentationController?.sourceRect = settingsButton.bounds
         present(menu, animated: true)
     }
-    private func confirmReset(changeScripts: Bool) {
+    private func confirmReset(removeRelay: Bool) {
         let alert = UIAlertController(title: "Start a new private session?", message: "This closes all open tabs and discards temporary website data.", preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Clear session", style: .destructive) { [weak self] _ in
             guard let self else { return }
-            if changeScripts { self.scripts.toggle() }
+            if removeRelay { self.relay = nil; self.relayUser = ""; self.relayPassword = "" }
             self.resetSession()
         })
         present(alert, animated: true)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        guard ready, id(for: webView) != nil, navigationAction.targetFrame != nil,
+        guard ready, relay != nil, id(for: webView) != nil, navigationAction.targetFrame != nil,
               Policy.allowed(navigationAction.request.url), !navigationAction.shouldPerformDownload else {
             if webView === browser { status.text = "Navigation, popup or download blocked." }
             decisionHandler(.cancel); return
@@ -503,7 +569,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         decisionHandler(.allow)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        decisionHandler(ready && id(for: webView) != nil && Policy.allowed(navigationResponse.response.url) && navigationResponse.canShowMIMEType ? .allow : .cancel)
+        decisionHandler(ready && relay != nil && id(for: webView) != nil && Policy.allowed(navigationResponse.response.url) && navigationResponse.canShowMIMEType ? .allow : .cancel)
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         guard let id = id(for: webView), let url = webView.url, Policy.allowed(url) else { return }
@@ -524,10 +590,10 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if webView === browser { status.text = "Navigation failed or was blocked."; progress.isHidden = true; refreshChrome() }
+        if webView === browser { status.text = "Page or relay unavailable; no direct fallback."; progress.isHidden = true; refreshChrome() }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if webView === browser { status.text = "Navigation failed or was blocked."; progress.isHidden = true; refreshChrome() }
+        if webView === browser { status.text = "Page or relay unavailable; no direct fallback."; progress.isHidden = true; refreshChrome() }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard let id = id(for: webView) else { return }

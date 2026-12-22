@@ -41,15 +41,15 @@
     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="580">
      <TextBlock HorizontalAlignment="Center" FontSize="64" FontWeight="Black" Text="NULL." Foreground="#FF4054"/>
      <TextBlock Text="New private tab" HorizontalAlignment="Center" FontWeight="SemiBold" FontSize="26" Margin="0,12,0,0"/>
-     <TextBlock Text="Search or enter a website to begin. No browsing history is saved by NULL." Margin="0,12,0,24" TextWrapping="Wrap" TextAlignment="Center" FontSize="15" Foreground="#999DA9"/>
-     <Button HorizontalAlignment="Center" Content="Search the web     Ctrl+L" Click="FocusAddressClick" Padding="36,13" Background="#20232D"/>
+     <TextBlock Text="A trusted HTTPS relay is required to browse. NULL does not use a direct connection." x:Name="HomeDescription" Margin="0,12,0,24" TextWrapping="Wrap" TextAlignment="Center" FontSize="15" Foreground="#999DA9"/>
+     <Button HorizontalAlignment="Center" x:Name="HomeAction" Content="Configure relay" Click="FocusAddressClick" Padding="36,13" Background="#20232D"/>
     </StackPanel>
    </Border>
   </Grid>
   <Grid Grid.Row="4" Background="#101218">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
    <TextBlock x:Name="Status" Text="Starting privacy controls…" TextWrapping="Wrap" Foreground="#999DA9" VerticalAlignment="Center" Margin="12,7"/>
-   <TextBlock x:Name="ScriptStatus" Grid.Column="1" Text="JavaScript off" Foreground="#FF6471" VerticalAlignment="Center" Margin="8,7,12,7" FontWeight="Medium"/>
+   <TextBlock x:Name="ScriptStatus" Grid.Column="1" Text="Relay required" Foreground="#FF6471" VerticalAlignment="Center" Margin="8,7,12,7" FontWeight="Medium"/>
   </Grid>
  </Grid>
 </Window>

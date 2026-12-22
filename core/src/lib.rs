@@ -286,3 +286,36 @@ mod browser_tests {
         assert!(!d.select(0));
     }
 }
+
+/// Strict, TLS-protected proxy endpoint syntax. No credentials, paths, or
+/// command-line metacharacters can enter an engine's proxy setting.
+pub fn relay_endpoint(raw: &str) -> Option<String> {
+    let input = raw.trim();
+    if input.is_empty() || input.len() > 512 || input.chars().any(|c| c.is_whitespace() || c.is_control()) { return None; }
+    let url = if input.contains("://") { Url::parse(input).ok()? } else { Url::parse(&format!("https://{input}")).ok()? };
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() ||
+       url.path() != "/" || url.query().is_some() || url.fragment().is_some() ||
+       url.port_or_known_default()? == 0 { return None; }
+    let host = url.host_str()?;
+    if host.is_empty() || !host.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.'|b'-'|b':'|b'['|b']')) { return None; }
+    Some(format!("https://{}:{}", host, url.port_or_known_default()?))
+}
+#[no_mangle]
+pub unsafe extern "C" fn null_relay_endpoint(input: *const c_char) -> *mut c_char {
+    if input.is_null() { return std::ptr::null_mut(); }
+    result(CStr::from_ptr(input).to_str().ok().and_then(relay_endpoint))
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+    #[test] fn relay_only_allows_https_connect_endpoint() {
+        assert_eq!(relay_endpoint("relay.example.net:8443").unwrap(), "https://relay.example.net:8443");
+        assert_eq!(relay_endpoint("https://relay.example.net").unwrap(), "https://relay.example.net:443");
+        for input in ["http://relay.example.net:8080", "https://u:p@relay.example.net",
+            "https://relay.example.net/path", "relay.example.net:0", "https://relay.example.net/?x=1",
+            "relay.example.net:443 --no-proxy-server", "", "https://relay.example.net/#x"] {
+            assert!(relay_endpoint(input).is_none(), "{input}");
+        }
+    }
+}

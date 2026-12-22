@@ -1,6 +1,6 @@
 # Privacy boundaries and verification checklist
 
-## Intended controls in v0.2.0
+## Intended controls in v0.2.1
 | Control | Windows | iOS |
 |---|---|---|
 | Separate, temporary sessions | InPrivate, unique temp runtime profile, best-effort deletion | WKWebsiteDataStore.nonPersistent |
@@ -8,7 +8,7 @@
 | Resource filtering | WebResourceRequested checks, strict tracking prevention | WKContentRuleList blocking known destination hosts, HTTP, and third-party cookies |
 | Known tracker domains | Small local Rust blocklist | Same local blocklist compiled into WebKit rules |
 | Tracking query parameters | Removed from explicitly typed URL | Removed from explicitly typed URL |
-| JavaScript | Off at startup, optional new session | Off at startup, optional new session |
+| JavaScript | Disabled in relay-only mode | Disabled in relay-only mode |
 | Permissions | WebView2 permission requests denied | Camera/microphone and motion explicitly denied; no location permission declaration |
 | Downloads and popups | Blocked | Blocked through delegates, no download handler |
 | App analytics | None added | None added |
@@ -16,7 +16,7 @@
 | App switcher | Not masked | Best-effort view cover before backgrounding |
 
 ## What is NOT promised
-- Direct internet access reveals your public IP, destination, traffic timing and other signals to sites and network intermediaries. No Tor, VPN, proxy, encrypted-DNS override or IP hiding in this release.
+- Direct internet access exposes your public IP. This release locks normal browsing until a trusted HTTPS CONNECT relay is configured. iOS uses WebKit proxy configurations with failover disabled; Windows configures an explicit HTTPS proxy with no explicit direct fallback. The relay sees the client IP. The OS and engine can still make connections outside these application controls; proxy behavior and leaks have not been independently measured. No guarantee of anonymity or zero leakage is made.
 - WebView2 is a Microsoft runtime that collects required diagnostic data, independently of this app. The runtime/OS may update or communicate outside the app's request callbacks. WebKit, iOS and signing services can also produce system-level records. See https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy.
 - HTTP filters and Rust request checks are not a network sandbox. Some engine/protocol traffic may bypass application callbacks. DNT/GPC are voluntary signals and headers may not be set on every request.
 - A small denylist cannot cover every tracker, first-party tracking, CNAME cloaking or tracking by authenticated accounts.

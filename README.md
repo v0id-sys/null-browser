@@ -2,20 +2,20 @@
 Private, personal surface-web browser. Windows x64 and iOS arm64.
 
 This is a private browser preview, **not an independently audited anonymity browser**.
-No Tor, mandatory proxy, account, custom backend, advertising SDK or app analytics.
+No Tor, account, custom backend, advertising SDK or app analytics. This strict build requires a trusted HTTPS CONNECT relay configured by the user; the browser stays locked rather than intentionally browsing directly. No proxy server or credentials are supplied.
 It makes no application-level HTTP requests other than explicitly requested browsing.
 OS, engine and websites may still make network requests and retain logs.
 
 ## Download
 Open **Actions → Build private browser → latest successful run → Artifacts** in this private repository.
 - **NULL-Windows-x64**: extract the ZIP and launch NULL.exe. Windows 10/11 x64 and the Microsoft Edge WebView2 Evergreen Runtime are required. The EXE is unsigned; verify SHA256SUMS.txt before use. Keep any accompanying runtime files beside it.
-- **NULL-iOS-unsigned**: extract NULL-unsigned.ipa. It must be signed with your own valid Apple provisioning profile/certificate, or a sideloading app you trust, before it will install on an iPhone. Do not upload signing keys, account credentials or provisioning profiles to this repo. The iOS app targets iOS 16+ and arm64, including iPhone 14 Pro Max.
+- **NULL-iOS-unsigned**: extract NULL-unsigned.ipa. It must be signed with your own valid Apple provisioning profile/certificate, or a sideloading app you trust, before it will install on an iPhone. Do not upload signing keys, account credentials or provisioning profiles to this repo. The iOS app targets iOS 17+ for relay support and arm64, including iPhone 14 Pro Max.
 
 Artifacts expire after 30 days; rerun the manually dispatchable build to regenerate them. No public releases or package hosting are configured.
 
 ## Use
 - Enter a hostname, HTTPS URL or ordinary search terms in the omnibox and submit. Search requests go to DuckDuckGo only when submitted; no remote suggestions or automatic homepage. Explicit HTTP URLs upgrade to HTTPS.
-- JavaScript is disabled at startup. Turning it on starts a new isolated browser session; some standard websites require it. Enabling it increases fingerprinting and tracking exposure.
+- JavaScript is disabled in this strict relay-only build to reduce script-based IP exposure; some ordinary websites that rely on JavaScript may not work. Configure a trusted HTTPS CONNECT relay from the start page. Relay settings are held in memory only. iOS supports optional proxy credentials; Windows does not store or automatically supply proxy credentials.
 - New session discards the existing browser view and attempts to clear local session files. Downloads, popups and external navigation schemes are blocked.
 - Native black/crimson browser chrome, back/forward/reload, start page, tab management and privacy menu. Up to 24 in-memory tab records live in Rust; at most two page views stay loaded. Older tabs reload their last URL (not their back history, form state or scroll position). iOS also evicts inactive views on memory warnings. No tab previews or screenshots are stored. Windows shortcuts: Ctrl+T, Ctrl+W, Ctrl+L, Ctrl+R.
 

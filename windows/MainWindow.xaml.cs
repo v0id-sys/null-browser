@@ -16,11 +16,14 @@ public partial class MainWindow : Window
     private IntPtr deck;
     private CoreWebView2Environment? environment;
     private string? sessionDirectory;
-    private bool ready, busy, closing, scripts;
+    private bool ready, busy, closing;
+    private string? relay;
     private int blocked;
     private uint Active => null_tabs_active(deck);
     private WebView2? Browser => pages.GetValueOrDefault(Active);
 
+    [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern IntPtr null_relay_endpoint([MarshalAs(UnmanagedType.LPUTF8Str)] string input);
     [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern IntPtr null_omnibox([MarshalAs(UnmanagedType.LPUTF8Str)] string input);
     [DllImport("null_privacy.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -53,7 +56,7 @@ public partial class MainWindow : Window
     public MainWindow() => InitializeComponent();
     private async void OnLoaded(object sender, RoutedEventArgs e) => await StartSession();
     private void ShowStatus(string message) => Status.Text = message;
-    private string SessionNote => $"Private session · {blocked} filtered requests · IP visible";
+    private string SessionNote => relay == null ? "Relay required · browsing locked" : $"HTTPS relay configured · {blocked} filtered requests · JavaScript off";
     private static bool Allowed(string input) {
         try { return null_allowed(input) == 1; } catch { return false; }
     }
@@ -77,7 +80,9 @@ public partial class MainWindow : Window
         ForwardButton.IsEnabled = ready && !busy && Browser?.CanGoForward == true;
         ReloadButton.IsEnabled = ready && !busy && Browser != null;
         if (deck == IntPtr.Zero || closing) return;
-        ScriptStatus.Text = scripts ? "JavaScript on" : "JavaScript off";
+        ScriptStatus.Text = relay == null ? "Relay required" : "Relay configured";
+        HomeDescription.Text = relay == null ? "A trusted HTTPS relay is required to browse. NULL does not use a direct connection." : "Search or enter a website to browse using your configured relay.";
+        HomeAction.Content = relay == null ? "Configure relay" : "Search the web     Ctrl+L";
         TabStrip.Children.Clear();
         for (uint index = 0; index < null_tabs_count(deck); index++) {
             uint id = null_tabs_id(deck, index);
@@ -116,8 +121,12 @@ public partial class MainWindow : Window
             Address.Clear();
             if (!Allowed("https://example.org/") || Allowed("http://example.org/") || Allowed("https://doubleclick.net/"))
                 throw new InvalidOperationException("Privacy policy unavailable.");
+            if (relay == null) { ShowStatus("Relay required · browsing locked"); return; }
+            // Refuse externally supplied command-line overrides that may alter the explicit proxy.
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")))
+                throw new InvalidOperationException("External browser flags present.");
             sessionDirectory = Path.Combine(Path.GetTempPath(), "NULL-session-" + Guid.NewGuid().ToString("N"));
-            var options = new CoreWebView2EnvironmentOptions("--disable-background-networking --disable-sync --no-first-run");
+            var options = new CoreWebView2EnvironmentOptions("--disable-background-networking --disable-sync --no-first-run --disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=" + relay + " --proxy-bypass-list=\"<-loopback>\"");
             options.EnableTrackingPrevention = true;
             environment = await CoreWebView2Environment.CreateAsync(null, sessionDirectory, options);
             if (closing) return;
@@ -125,7 +134,7 @@ public partial class MainWindow : Window
             ShowStatus(SessionNote);
         } catch {
             await DisposeSession();
-            ShowStatus("Privacy controls could not initialize. Check WebView2 Runtime and restart.");
+            ShowStatus("Relay or privacy controls could not initialize. Browsing is locked.");
         } finally {
             SetBusy(false);
         }
@@ -133,7 +142,7 @@ public partial class MainWindow : Window
 
     private async Task<WebView2?> GetPage(uint id)
     {
-        if (!ready || closing || environment == null) return null;
+        if (!ready || closing || relay == null || environment == null) return null;
         if (pages.TryGetValue(id, out var cached)) { Touch(id); return cached; }
         while (pages.Count >= 2) { Evict(recentlyUsed[0]); }
         var env = environment;
@@ -149,7 +158,7 @@ public partial class MainWindow : Window
             if (closing) { Evict(id); return null; }
             var core = page.CoreWebView2;
             core.Profile.PreferredTrackingPreventionLevel = CoreWebView2TrackingPreventionLevel.Strict;
-            core.Settings.IsScriptEnabled = scripts;
+            core.Settings.IsScriptEnabled = false;
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsWebMessageEnabled = false;
             core.Settings.AreDevToolsEnabled = false;
@@ -188,7 +197,7 @@ public partial class MainWindow : Window
             core.NavigationCompleted += (_, e) => {
                 if (id == Active && !closing) {
                     Progress.Visibility = Visibility.Collapsed;
-                    ShowStatus(e.IsSuccess ? SessionNote : "Navigation failed or was blocked.");
+                    ShowStatus(e.IsSuccess ? SessionNote : "Page or relay unavailable; no direct fallback.");
                     RefreshChrome();
                 }
             };
@@ -279,19 +288,50 @@ public partial class MainWindow : Window
         finally { SetBusy(false); }
     }
     private async void NewTabClick(object sender, RoutedEventArgs e) => await NewTab();
-    private void FocusAddressClick(object sender, RoutedEventArgs e) { Address.Focus(); Address.SelectAll(); }
+    private async void FocusAddressClick(object sender, RoutedEventArgs e) {
+        if (relay == null) await ConfigureRelay();
+        else { Address.Focus(); Address.SelectAll(); }
+    }
+    private async Task ConfigureRelay() {
+        if (busy || closing) return;
+        var dialog = new Window { Title = "Trusted HTTPS relay", Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            SizeToContent = SizeToContent.Height, Width = 440, ResizeMode = ResizeMode.NoResize, Background = Brush("#101218"), Foreground = Brushes.White };
+        var stack = new StackPanel { Margin = new Thickness(22) };
+        stack.Children.Add(new TextBlock { Text = "Use an HTTPS CONNECT proxy you own or trust.", FontSize = 17, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        stack.Children.Add(new TextBlock { Text = "NULL will not browse without a relay. The relay operator still sees your IP. No free proxy is bundled.", Margin = new Thickness(0,10,0,12), Foreground = Brush("#A5A7B2"), TextWrapping = TextWrapping.Wrap });
+        var input = new TextBox { Text = relay ?? "", Margin = new Thickness(0,0,0,10), Padding = new Thickness(10), Foreground = Brushes.White, Background = Brush("#20232D"), ToolTip = "relay.example.com:443" };
+        stack.Children.Add(input);
+        var status = new TextBlock { Foreground = Brush("#FF6471"), TextWrapping = TextWrapping.Wrap };
+        stack.Children.Add(status);
+        var save = new Button { Content = "Use relay", Background = Brush("#FF4054"), Foreground = Brush("#08090D"), IsDefault = true, Margin = new Thickness(0,12,0,0) };
+        stack.Children.Add(save);
+        string? chosen = null;
+        save.Click += (_, _) => {
+            chosen = Take(null_relay_endpoint(input.Text));
+            if (chosen == null) { status.Text = "Enter a valid HTTPS relay host and port (no username or password in the URL)."; return; }
+            dialog.DialogResult = true;
+        };
+        dialog.Content = stack;
+        if (dialog.ShowDialog() == true && chosen != null) {
+            relay = chosen;
+            await StartSession();
+        }
+    }
     private void PrivacyClick(object sender, RoutedEventArgs e) {
         var menu = new ContextMenu();
-        menu.Items.Add(new MenuItem { Header = "HTTPS only • tracker filtering • IP visible", IsEnabled = false });
-        var toggle = new MenuItem { Header = scripts ? "Turn JavaScript off (new session)" : "Allow JavaScript (new session)" };
-        toggle.Click += async (_, _) => {
-            if (MessageBox.Show("Close all tabs and discard temporary website data?", "New private session", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) { scripts = !scripts; await StartSession(); }
-        };
+        menu.Items.Add(new MenuItem { Header = "HTTPS relay required · JavaScript off", IsEnabled = false });
+        var configure = new MenuItem { Header = relay == null ? "Configure trusted HTTPS relay" : "Change trusted HTTPS relay" };
+        configure.Click += async (_, _) => await ConfigureRelay();
         var clear = new MenuItem { Header = "Clear all tabs and session" };
         clear.Click += async (_, _) => {
             if (MessageBox.Show("Close all tabs and discard temporary website data?", "Clear session", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) await StartSession();
         };
-        menu.Items.Add(toggle); menu.Items.Add(clear);
+        menu.Items.Add(configure); menu.Items.Add(clear);
+        if (relay != null) {
+            var disconnect = new MenuItem { Header = "Disconnect relay and lock browsing" };
+            disconnect.Click += async (_, _) => { relay = null; await StartSession(); };
+            menu.Items.Add(disconnect);
+        }
         menu.PlacementTarget = PrivacyButton; menu.IsOpen = true;
     }
     private async void WindowKey(object sender, KeyEventArgs e) {

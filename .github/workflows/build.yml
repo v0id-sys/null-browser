@@ -73,7 +73,7 @@ jobs:
       - name: Prepare alternate pre-signed IPA for re-signing tools
         run: |
           APP=dist/ios/Payload/NULL.app
-          xcrun lipo -verify_arch arm64 "$APP/NULL"
+          xcrun lipo "$APP/NULL" -verify_arch arm64
           codesign --force --sign - --timestamp=none "$APP"
           codesign --verify --strict --verbose=2 "$APP"
           codesign --display --verbose=4 "$APP"
@@ -88,3 +88,4 @@ jobs:
             dist/ios/RESIGN-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+

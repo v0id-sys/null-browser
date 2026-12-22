@@ -1,7 +1,7 @@
 name: NULL
 options:
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
 targets:
   NULL:
     type: application
