@@ -1,0 +1,25 @@
+name: NULL
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  NULL:
+    type: application
+    platform: iOS
+    sources:
+      - path: Browser.swift
+    settings:
+      base:
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: personal.nullbrowser.app
+        PRODUCT_NAME: NULL
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: "$(SRCROOT)/../core/null_privacy.h"
+        LIBRARY_SEARCH_PATHS: "$(SRCROOT)/../core/target/aarch64-apple-ios/release"
+        OTHER_LDFLAGS: ["$(SRCROOT)/../core/target/aarch64-apple-ios/release/libnull_privacy.a", "-framework", "Security", "-framework", "SystemConfiguration", "-liconv", "-lresolv"]
+        CODE_SIGNING_ALLOWED: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+    scheme:
+      testTargets: []

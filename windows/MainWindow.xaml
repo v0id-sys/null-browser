@@ -1,0 +1,35 @@
+<Window x:Class="NullBrowser.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="NULL" Width="1260" Height="820" MinWidth="650" MinHeight="480"
+ Background="#0D1412" Foreground="#E8ECEA" Loaded="OnLoaded" Closing="OnClosing">
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="16,12,16,8" LastChildFill="False">
+   <TextBlock Text="NULL" FontSize="23" FontWeight="Bold" VerticalAlignment="Center" Margin="0,0,22,0"/>
+   <TextBlock Text="PRIVATE SESSION  /  DIRECT CONNECTION" Foreground="#91B9A6" FontSize="12" VerticalAlignment="Center"/>
+   <Button DockPanel.Dock="Right" Content="New session" Click="ResetClick"/>
+  </DockPanel>
+  <DockPanel Grid.Row="1" Margin="14,0,14,10">
+   <Button Content="←" Click="BackClick" ToolTip="Back"/>
+   <Button Content="→" Click="ForwardClick" ToolTip="Forward"/>
+   <Button Content="↻" Click="ReloadClick" ToolTip="Reload"/>
+   <Button DockPanel.Dock="Right" Content="Go" Click="GoClick"/>
+   <TextBox x:Name="Address" Margin="8,2" Padding="10,7" VerticalContentAlignment="Center"
+    AutomationProperties.Name="Address or ? search query" Background="#1B2521" Foreground="#FFFFFF" BorderBrush="#385046"
+    FontSize="15" KeyDown="AddressKey"/>
+  </DockPanel>
+  <Grid Grid.Row="2" Margin="14,0,14,0">
+   <ContentControl x:Name="BrowserHost"/>
+   <Border x:Name="Welcome" Background="#14201B" Padding="28">
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500">
+     <TextBlock Text="Browse with less exposure." FontSize="30" FontWeight="SemiBold" TextWrapping="Wrap"/>
+     <TextBlock Text="Enter a website above, or start with ? followed by a search query. No automatic homepage. Your public IP remains visible to websites." Margin="0,12" TextWrapping="Wrap" FontSize="15" Foreground="#A8BFB5"/>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <DockPanel Grid.Row="3" Margin="16,12">
+   <CheckBox x:Name="Scripts" DockPanel.Dock="Right" Foreground="#D2DFD8" VerticalAlignment="Center" Content="Allow JavaScript (new session)" Click="ScriptsClick"/>
+   <TextBlock x:Name="Status" Text="Starting privacy controls…" TextWrapping="Wrap" Foreground="#91B9A6" VerticalAlignment="Center" Margin="0,0,15,0"/>
+  </DockPanel>
+ </Grid>
+</Window>

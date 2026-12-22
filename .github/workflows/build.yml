@@ -1,0 +1,72 @@
+name: Build private browser
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  privacy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test policy
+        run: cargo test --manifest-path core/Cargo.toml
+  windows:
+    runs-on: windows-latest
+    needs: privacy-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Compile Rust core
+        run: |
+          rustup target add x86_64-pc-windows-msvc
+          cargo rustc --manifest-path core/Cargo.toml --lib --release --target x86_64-pc-windows-msvc --crate-type cdylib
+      - name: Build Windows browser
+        run: dotnet publish windows/NullBrowser.csproj -c Release -r win-x64 --self-contained true -o dist/windows
+      - name: Verify package and generate hashes
+        shell: pwsh
+        run: |
+          if (!(Test-Path dist/windows/NULL.exe)) { throw "Executable missing" }
+          Get-ChildItem dist/windows -File | ForEach-Object { $h = Get-FileHash $_.FullName; "$($h.Hash)  $($_.Name)" } | Set-Content dist/windows/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NULL-Windows-x64
+          path: dist/windows/
+          if-no-files-found: error
+          retention-days: 30
+  ios:
+    runs-on: macos-15
+    needs: privacy-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile Rust core
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo rustc --manifest-path core/Cargo.toml --lib --release --target aarch64-apple-ios --crate-type staticlib
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          cd ios
+          xcodegen generate
+      - name: Build unsigned iOS device app
+        run: |
+          xcodebuild -project ios/NULL.xcodeproj -scheme NULL -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "${PWD}/dist/DerivedData" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package IPA (requires signing before installation)
+        run: |
+          mkdir -p dist/ios/Payload
+          cp -R dist/DerivedData/Build/Products/Release-iphoneos/NULL.app dist/ios/Payload/
+          test -f dist/ios/Payload/NULL.app/NULL
+          cd dist/ios
+          zip -qr NULL-unsigned.ipa Payload
+          shasum -a 256 NULL-unsigned.ipa > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NULL-iOS-unsigned
+          path: |
+            dist/ios/NULL-unsigned.ipa
+            dist/ios/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
