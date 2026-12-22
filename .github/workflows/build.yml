@@ -50,13 +50,14 @@ jobs:
     runs-on: ${{ inputs.mac || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: rust-cache
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             core/target
-          key: ios-tor-v2-${{ runner.arch }}-${{ hashFiles('core/Cargo.toml') }}-${{ github.sha }}
+          key: ios-tor-v3-${{ runner.arch }}-${{ hashFiles('core/Cargo.toml', 'core/src/**') }}
           restore-keys: |
             ios-tor-v2-${{ runner.arch }}-${{ hashFiles('core/Cargo.toml') }}-
       - name: Compile Rust core
@@ -64,6 +65,14 @@ jobs:
           rustup update stable
           rustup target add --toolchain stable aarch64-apple-ios
           cargo +stable rustc --manifest-path core/Cargo.toml --lib --release --target aarch64-apple-ios --crate-type staticlib
+      - uses: actions/cache/save@v4
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Generate Xcode project
         run: |
           command -v xcodegen || brew install xcodegen
@@ -78,6 +87,8 @@ jobs:
           mkdir -p dist/ios/Payload
           cp -R dist/DerivedData/Build/Products/Release-iphoneos/NULL.app dist/ios/Payload/
           test -f dist/ios/Payload/NULL.app/NULL
+          xcrun lipo dist/ios/Payload/NULL.app/NULL -verify_arch arm64
+          python3 -c 'from pathlib import Path; b=Path("dist/ios/Payload/NULL.app/NULL").read_bytes(); assert b"check.torproject.org" in b and any(k in b for k in (b"arti_client", b"tor_dirmgr", b"tor_circmgr"))'
           cd dist/ios
           test "$(plutil -extract NULLTransport raw Payload/NULL.app/Info.plist)" = Tor
           test "$(plutil -extract CFBundleVersion raw Payload/NULL.app/Info.plist)" = "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"

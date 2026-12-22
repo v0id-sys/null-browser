@@ -368,7 +368,7 @@ final class BrowserController: UIViewController, UITextFieldDelegate, WKNavigati
         address.undoManager?.removeAllActions()
         let oldStore = dataStore
         dataStore = .nonPersistent()
-        oldStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), since: .distantPast) {}
+        oldStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) {}
         URLCache.shared.removeAllCachedResponses()
         refreshChrome()
         address.isEnabled = false
