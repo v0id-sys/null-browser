@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Mac runner for the iPhone build
+        type: choice
+        options: [macos-15-intel, macos-26, macos-15, macos-26-intel]
+        default: macos-15-intel
 permissions:
   contents: read
 jobs:
@@ -41,7 +47,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   ios:
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -50,9 +56,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             core/target
-          key: ios-tor-v1-${{ hashFiles('core/Cargo.toml') }}-${{ github.sha }}
+          key: ios-tor-v2-${{ runner.arch }}-${{ hashFiles('core/Cargo.toml') }}-${{ github.sha }}
           restore-keys: |
-            ios-tor-v1-${{ hashFiles('core/Cargo.toml') }}-
+            ios-tor-v2-${{ runner.arch }}-${{ hashFiles('core/Cargo.toml') }}-
       - name: Compile Rust core
         run: |
           rustup update stable
@@ -128,4 +134,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: null-ios-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
-          gh release create "$TAG" --target "$GITHUB_SHA" --title "NULL iOS build ${GITHUB_RUN_NUMBER}" --notes "NULL 0.3.3 privacy preview with a Linux desktop user agent on iOS, an embedded Arti Rust client, full HTTPS-only Tor routing, nonpersistent website data and iPhone session clearing on background. Physical-device Tor and leak testing pending; no guarantees against OS access. Use your own valid signing identity." unsigned/NULL-unsigned.ipa unsigned/SHA256SUMS.txt resign-ready/NULL-resign-ready.ipa resign-ready/RESIGN-SHA256SUMS.txt
+          latest=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' | grep -E '^null-ios-build-[0-9]+-[0-9]+$' | sort -V | tail -1 || true)
+          promote=true
+          if [ -n "$latest" ] && [ "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" != "$TAG" ]; then promote=false; fi
+          gh release create "$TAG" --latest="$promote" --target "$GITHUB_SHA" --title "NULL iOS build ${GITHUB_RUN_NUMBER}" --notes "NULL 0.3.3 privacy preview with a Linux desktop user agent on iOS, an embedded Arti Rust client, full HTTPS-only Tor routing, nonpersistent website data and iPhone session clearing on background. Physical-device Tor and leak testing pending; no guarantees against OS access. Use your own valid signing identity." unsigned/NULL-unsigned.ipa unsigned/SHA256SUMS.txt resign-ready/NULL-resign-ready.ipa resign-ready/RESIGN-SHA256SUMS.txt
