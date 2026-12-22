@@ -11,7 +11,7 @@ Open **Actions → Build private browser → latest successful run → Artifacts
 - **NULL-Windows-x64**: extract the ZIP and launch NULL.exe. Windows 10/11 x64 and the Microsoft Edge WebView2 Evergreen Runtime are required. The EXE is unsigned; verify SHA256SUMS.txt before use. Keep any accompanying runtime files beside it.
 - **NULL-iOS-unsigned**: extract NULL-unsigned.ipa. It must be signed with your own valid Apple provisioning profile/certificate, or a sideloading app you trust, before it will install on an iPhone. Do not upload signing keys, account credentials or provisioning profiles to this repo. The iOS app targets iOS 17+ for relay support and arm64, including iPhone 14 Pro Max.
 
-Artifacts expire after 30 days; rerun the manually dispatchable build to regenerate them. No public releases or package hosting are configured.
+Artifacts expire after 30 days. Successful iOS builds on main now also publish the unsigned and resign-ready IPAs, with checksums, as private GitHub releases. V0ID.ONLINE discovers these builds automatically. No signing identities or relay credentials are published; the repository and its releases remain private.
 
 ## Use
 - Enter a hostname, HTTPS URL or ordinary search terms in the omnibox and submit. Search requests go to DuckDuckGo only when submitted; no remote suggestions or automatic homepage. Explicit HTTP URLs upgrade to HTTPS.

@@ -88,4 +88,29 @@ jobs:
             dist/ios/RESIGN-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
-
+  publish-ios:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs: ios
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: NULL-iOS-unsigned
+          path: unsigned
+      - uses: actions/download-artifact@v4
+        with:
+          name: NULL-iOS-resign-ready
+          path: resign-ready
+      - name: Verify published IPA checksums
+        run: |
+          (cd unsigned && sha256sum -c SHA256SUMS.txt)
+          (cd resign-ready && sha256sum -c RESIGN-SHA256SUMS.txt)
+      - name: Publish private IPA release for V0ID.ONLINE
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: null-ios-build-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "NULL iOS build ${GITHUB_RUN_NUMBER}" --notes "Private release for V0ID.ONLINE automatic discovery. Use your own valid signing identity and trusted device pairing. No signing credentials or relay credentials are included." unsigned/NULL-unsigned.ipa unsigned/SHA256SUMS.txt resign-ready/NULL-resign-ready.ipa resign-ready/RESIGN-SHA256SUMS.txt
