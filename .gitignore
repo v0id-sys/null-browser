@@ -1,11 +1,3 @@
-**/target/
-**/bin/
-**/obj/
-**/DerivedData/
-dist/
-*.ipa
-*.exe
-*.p12
-*.mobileprovision
-*.key
-.DS_Store
+/target/
+/dist/
+*.log

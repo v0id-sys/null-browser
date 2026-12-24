@@ -1,151 +1,33 @@
-name: Build NULL with embedded Tor
+name: Build v0id Windows
 on:
   push:
-    branches: [main]
+    branches: [windows-rust]
   workflow_dispatch:
-    inputs:
-      mac:
-        description: Mac runner for the iPhone build
-        type: choice
-        options: [macos-15-intel, macos-26, macos-15, macos-26-intel]
-        default: macos-15-intel
 permissions:
   contents: read
 jobs:
-  privacy-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Update Rust stable
-        run: rustup update stable
-      - name: Test policy and Tor protocol
-        run: cargo +stable test --manifest-path core/Cargo.toml
   windows:
     runs-on: windows-latest
-    needs: privacy-tests
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "8.0.x"
-      - name: Compile Rust core
-        run: |
-          rustup update stable
-          rustup target add --toolchain stable x86_64-pc-windows-msvc
-          cargo +stable rustc --manifest-path core/Cargo.toml --lib --release --target x86_64-pc-windows-msvc --crate-type cdylib
-      - name: Build Windows browser
-        run: dotnet publish windows/NullBrowser.csproj -c Release -r win-x64 --self-contained true -o dist/windows
-      - name: Verify package and generate hashes
+      - name: Rust stable
+        run: rustup update stable
+      - name: Unit tests
+        run: cargo +stable test
+      - name: Build x64 release
+        run: cargo +stable build --release --target x86_64-pc-windows-msvc
+      - name: Package
         shell: pwsh
         run: |
-          if (!(Test-Path dist/windows/NULL.exe)) { throw "Executable missing" }
-          Get-ChildItem dist/windows -File | ForEach-Object { $h = Get-FileHash $_.FullName; "$($h.Hash)  $($_.Name)" } | Set-Content dist/windows/SHA256SUMS.txt
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/v0id-browser.exe dist/
+          Copy-Item README.md, measure-memory.ps1 dist/
+          $hash = (Get-FileHash dist/v0id-browser.exe -Algorithm SHA256).Hash
+          "$hash  v0id-browser.exe" | Set-Content dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: NULL-Windows-x64
-          path: dist/windows/
+          name: v0id-Windows-x64
+          path: dist/
           if-no-files-found: error
           retention-days: 30
-  ios:
-    runs-on: ${{ inputs.mac || 'macos-15-intel' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
-        id: rust-cache
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            core/target
-          key: ios-tor-v3-${{ runner.arch }}-${{ hashFiles('core/Cargo.toml', 'core/src/**') }}
-          restore-keys: |
-            ios-tor-v2-${{ runner.arch }}-${{ hashFiles('core/Cargo.toml') }}-
-      - name: Compile Rust core
-        run: |
-          rustup update stable
-          rustup target add --toolchain stable aarch64-apple-ios
-          cargo +stable rustc --manifest-path core/Cargo.toml --lib --release --target aarch64-apple-ios --crate-type staticlib
-      - uses: actions/cache/save@v4
-        if: steps.rust-cache.outputs.cache-hit != 'true'
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            core/target
-          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
-      - name: Generate Xcode project
-        run: |
-          command -v xcodegen || brew install xcodegen
-          plutil -replace CFBundleVersion -string "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" ios/Info.plist
-          cd ios
-          xcodegen generate
-      - name: Build unsigned iOS device app
-        run: |
-          xcodebuild -project ios/NULL.xcodeproj -scheme NULL -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "${PWD}/dist/DerivedData" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
-      - name: Package IPA (requires signing before installation)
-        run: |
-          mkdir -p dist/ios/Payload
-          cp -R dist/DerivedData/Build/Products/Release-iphoneos/NULL.app dist/ios/Payload/
-          test -f dist/ios/Payload/NULL.app/NULL
-          xcrun lipo dist/ios/Payload/NULL.app/NULL -verify_arch arm64
-          python3 -c 'from pathlib import Path; b=Path("dist/ios/Payload/NULL.app/NULL").read_bytes(); assert b"check.torproject.org" in b and any(k in b for k in (b"arti_client", b"tor_dirmgr", b"tor_circmgr"))'
-          cd dist/ios
-          test "$(plutil -extract NULLTransport raw Payload/NULL.app/Info.plist)" = Tor
-          test "$(plutil -extract CFBundleVersion raw Payload/NULL.app/Info.plist)" = "$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
-          zip -qr NULL-unsigned.ipa Payload
-          shasum -a 256 NULL-unsigned.ipa > SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NULL-iOS-unsigned
-          path: |
-            dist/ios/NULL-unsigned.ipa
-            dist/ios/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
-      - name: Prepare alternate pre-signed IPA for re-signing tools
-        run: |
-          APP=dist/ios/Payload/NULL.app
-          xcrun lipo "$APP/NULL" -verify_arch arm64
-          codesign --force --sign - --timestamp=none "$APP"
-          codesign --verify --strict --verbose=2 "$APP"
-          codesign --display --verbose=4 "$APP"
-          cd dist/ios
-          zip -qry NULL-resign-ready.ipa Payload
-          shasum -a 256 NULL-resign-ready.ipa > RESIGN-SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NULL-iOS-resign-ready
-          path: |
-            dist/ios/NULL-resign-ready.ipa
-            dist/ios/RESIGN-SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30
-  publish-ios:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    needs: [ios, privacy-tests]
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: NULL-iOS-unsigned
-          path: unsigned
-      - uses: actions/download-artifact@v4
-        with:
-          name: NULL-iOS-resign-ready
-          path: resign-ready
-      - name: Verify published IPA checksums
-        run: |
-          (cd unsigned && sha256sum -c SHA256SUMS.txt)
-          (cd resign-ready && sha256sum -c RESIGN-SHA256SUMS.txt)
-      - name: Publish IPA release for V0ID.ONLINE
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: null-ios-build-${{ github.run_number }}-${{ github.run_attempt }}
-        run: |
-          latest=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name' | grep -E '^null-ios-build-[0-9]+-[0-9]+$' | sort -V | tail -1 || true)
-          promote=true
-          if [ -n "$latest" ] && [ "$(printf '%s\n' "$latest" "$TAG" | sort -V | tail -1)" != "$TAG" ]; then promote=false; fi
-          gh release create "$TAG" --latest="$promote" --target "$GITHUB_SHA" --title "NULL iOS build ${GITHUB_RUN_NUMBER}" --notes "NULL 0.3.3 privacy preview with a Linux desktop user agent on iOS, an embedded Arti Rust client, full HTTPS-only Tor routing, nonpersistent website data and iPhone session clearing on background. Physical-device Tor and leak testing pending; no guarantees against OS access. Use your own valid signing identity." unsigned/NULL-unsigned.ipa unsigned/SHA256SUMS.txt resign-ready/NULL-resign-ready.ipa resign-ready/RESIGN-SHA256SUMS.txt

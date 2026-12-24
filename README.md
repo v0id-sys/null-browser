@@ -1,26 +1,35 @@
-# NULL Browser 0.3.3 — embedded Tor preview
+# v0id Browser — Windows Rust preview
 
-NULL is a small personal browser built around a Rust policy and Tor client, with a UIKit/WebKit interface on iPhone and WPF/WebView2 on Windows. It opens ordinary HTTPS websites over Tor. No external VPN app, hosted relay, Tor Browser installation, or account is required for this build.
+Direct-browsing desktop port inspired by the existing NULL Windows design. This branch is a separate Windows-only application; the original Tor and iOS code remains on main.
 
-## Start
+## Download
 
-1. Install the IPA using a signing identity and profile valid for your iPhone, or extract the Windows package and launch NULL.exe.
-2. Select **Connect to Tor**. The first connection fetches Tor directory information and establishes circuits. Allow several minutes, particularly on a cellular connection.
-3. Enter a website or search. Visit https://check.torproject.org/ to check the browser's actual exit IP yourself. If Tor fails, the browsing route remains locked. There is no WARP or direct fallback.
-4. On iPhone, leaving NULL clears its tabs, cookies and temporary website session and stops the embedded Tor client. Reconnect when you return.
+Go to **Actions → Build v0id Windows → latest successful run → Artifacts → v0id-Windows-x64**. Extract the ZIP and launch `v0id-browser.exe`. Windows 11 normally includes the Microsoft Edge WebView2 Runtime; if it is missing, install the Evergreen Runtime from Microsoft.
 
-## Route and performance
+This is an unsigned testing build, not an installer. No Rust, .NET or Node installation is necessary.
 
-Arti, the Tor Project's Rust client library, builds standard Tor circuits. A loopback-only SOCKS5 listener forwards domain-name HTTPS TCP streams to Arti. WebKit has explicit SOCKS settings with failover disabled. WebView2 uses a SOCKS proxy with loopback bypass removed, DNS resolver restrictions and QUIC disabled. The proxy does not resolve destination hostnames locally. Both builds reject IP literals and non-HTTPS ports at the local gateway.
+## Features
 
-The browser avoids unnecessary IP checks on every page. It keeps Tor directory and guard state between sessions to reduce bootstrap overhead and maintain normal Tor guard security. No reduced-hop circuits or fixed exits. JavaScript is disabled, known tracking domains are blocked, common tracking parameters are removed from manually entered URLs, only two native page views are retained, and popups, media permissions and downloads are disabled. Some sites will not work, and Tor will still be slower than a direct connection. There is no guarantee that OS-level networking cannot bypass the browser route.
+- Compact dark/red native Windows chrome and native new-tab screen.
+- HTTP / HTTPS, address bar with DuckDuckGo search, ordinary JavaScript-enabled sites.
+- Back, forward, reload, home, eight logical tabs, link popups redirected to tabs.
+- Keyboard: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+R, Ctrl+Tab, Alt+Left / Right when the native shortcut is received.
+- Persistent WebView2 profile in `%LOCALAPPDATA%\v0id\Browser\WebView2`.
 
-See [PRIVACY.md](PRIVACY.md) for exactly what is stored and the limits. This is a custom browser using Tor, not the official Tor Browser, and lacks its comprehensive anti-fingerprinting and first-party isolation protections.
+## Performance design
 
-## Builds
+The browser shell is Rust and Win32/GDI; there is no Electron, WPF, HTML-based chrome, Tor, background service or polling loop. A blank new tab allocates no web engine. Only the foreground tab has a live renderer; switching tabs unloads the old view and restores its last URL. This saves memory at the cost of reloading tabs and potentially losing in-page state, media playback and native back/forward history on a switch. Native input is independent of page JavaScript. Browser engine rendering and hardware acceleration are provided by WebView2.
 
-GitHub Actions compiles the Rust policy and embedded Tor client, runs offline protocol tests, builds Windows x64 and unsigned arm64 iOS device packages, then publishes the iOS IPA and SHA-256 checksums. The alternate re-sign-ready IPA still needs valid signing for your device. Windows builds are available as the NULL-Windows-x64 workflow artifact. V0ID.ONLINE discovers public IPA releases automatically.
+The 150–200 MB goal is not an enforced ceiling: WebView2 is multiprocess and page complexity dominates memory. Use the supplied `measure-memory.ps1` to sample the shell and its child processes, including WebView2, after opening a blank tab and again on a lightweight page. Restart between measurements if other browser instances are running. Task Manager working sets can count shared pages more than once, so also record summed private memory. The measurement is a process-tree estimate, not exact attribution of every system WebView2 process.
 
-No signing credentials, device identifiers, user browsing data, or private relay credentials are included in CI. Physical-device testing, including actual Tor bootstrap, packet capture and disconnected-proxy behavior, remains necessary before using this preview for sensitive browsing.
+This preview does not yet include a full downloads UI, extensions management, bookmarks, session restore or a persistent browsing-history UI. It is not designed for anonymity. Website traffic uses the system network directly, and sites can observe your ordinary network address. No custom proxy is configured. Do not use this preview for sensitive browsing until it has been tested and reviewed.
 
-See [Tor Project](https://www.torproject.org/) and [Arti](https://arti.torproject.org/) for details on the network and its Rust implementation.
+## Build locally
+
+On Windows with Rust stable and the MSVC build tools installed:
+
+```powershell
+cargo test
+cargo build --release
+.\target\release\v0id-browser.exe
+```
