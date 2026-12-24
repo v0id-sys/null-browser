@@ -31,3 +31,30 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    if: github.ref == 'refs/heads/windows-rust'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: v0id-Windows-x64
+          path: dist
+      - name: Verify and package release
+        run: |
+          cd dist
+          expected=$(awk '{print tolower($1)}' SHA256SUMS.txt)
+          actual=$(sha256sum v0id-browser.exe | cut -d' ' -f1)
+          test "$expected" = "$actual"
+          sha256sum v0id-browser.exe > SHA256SUMS.txt
+          zip -9 ../v0id-Windows-x64.zip v0id-browser.exe README.md measure-memory.ps1 SHA256SUMS.txt
+      - name: Publish Windows preview on GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v0id-windows-0.1.0-build-${{ github.run_number }}-${{ github.run_attempt }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.1.0 — Windows x64" --notes "Windows 11 native Rust browser preview. Download the ZIP and run v0id-browser.exe, or download the standalone executable. No Tor or iOS components. Unsigned; WebView2 Runtime required. Windows compile and unit tests passed; GUI/runtime and 150–200 MB memory target still require physical-device testing." v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt

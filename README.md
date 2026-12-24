@@ -4,7 +4,7 @@ Direct-browsing desktop port inspired by the existing NULL Windows design. This 
 
 ## Download
 
-Go to **Actions → Build v0id Windows → latest successful run → Artifacts → v0id-Windows-x64**. Extract the ZIP and launch `v0id-browser.exe`. Windows 11 normally includes the Microsoft Edge WebView2 Runtime; if it is missing, install the Evergreen Runtime from Microsoft.
+Go to **[GitHub Releases](https://github.com/v0id-sys/null-browser/releases)** and select the newest **v0id Browser — Windows x64** preview. Download `v0id-Windows-x64.zip`, extract it and launch `v0id-browser.exe`. You can also download the standalone executable from the release. Windows 11 normally includes the Microsoft Edge WebView2 Runtime; if it is missing, install the Evergreen Runtime from Microsoft.
 
 This is an unsigned testing build, not an installer. No Rust, .NET or Node installation is necessary.
 
