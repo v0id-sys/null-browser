@@ -318,7 +318,8 @@ final class Browser:UIViewController,WKNavigationDelegate,WKUIDelegate,UITextFie
         tabButton.accessibilityLabel="Tabs, \(pages.count) open"
         tabButton.setImage(UIImage(systemName:current.isolated ? "lock.square.stack":"square.on.square"),for:.normal)
         tabButton.menu=UIMenu(children:pages.enumerated().map{i,page in
-            let a=item(page.sleepingURL?.host ?? page.readingURL?.host ?? page.engine?.title ?? (page.reader == nil ? "New tab" : "Text only"),page.isolated ? "lock":"globe"){$0.show(i)}
+            let caption=page.sleepingURL?.host ?? page.readingURL?.host ?? page.engine?.title
+            let a=item(caption ?? (page.reader == nil ? "New tab" : "Text only"),page.isolated ? "lock":"globe"){$0.show(i)}
             a.state=i==selected ? .on:.off;return a
         })
     }
@@ -601,7 +602,7 @@ final class TabGrid:UICollectionViewController,UICollectionViewDelegateFlowLayou
         v.layer.borderColor=b.accent.cgColor;v.layer.borderWidth=b.current===p ? 2:0
         v.backgroundColor = .secondarySystemGroupedBackground
         let text=UILabel();text.font = .preferredFont(forTextStyle:.caption1)
-        text.text=p.sleepingURL?.host ?? (p.reader != nil ? "Text only" : p.isolated ? "Private" : p.engine?.title ?? p.engine?.url?.host ?? "Start page"
+        text.text=p.sleepingURL?.host ?? (p.reader != nil ? "Text only" : p.isolated ? "Private" : p.engine?.title ?? p.engine?.url?.host ?? "Start page")
         let close=UIButton(type:.system)
         close.setImage(UIImage(systemName:"xmark.circle.fill"),for:.normal);close.accessibilityLabel="Close tab"
         close.addAction(UIAction{[weak self,weak b,weak p] _ in
