@@ -86,21 +86,15 @@ impl App {
     fn pick_saved(&self,items:&[Entry],login:bool)->Option<usize>{
         let mut page=0usize;
         loop{
-            let mut pt=POINT{x:self.width-self.px(10),y:self.px(TOP)};
-            let cmd=unsafe{
-                let m=CreatePopupMenu();
-                if m.is_null(){return None;}
-                if page>0{AppendMenuW(m,MF_STRING,1,wide("Previous page").as_ptr());}
+            let mut rows=vec![];
+            if page>0{rows.push((1,"Previous page".to_string()));}
                 for (i,e) in items.iter().enumerate().skip(page).take(15){
                     let name=if login{format!("{}   ·   {}",e.user,e.site)}else{format!("{}   ·   {}",e.user,url::Url::parse(&e.site).ok().and_then(|u|u.host_str().map(str::to_owned)).unwrap_or_default())};
-                    let title=name.chars().filter(|c|!c.is_control()).take(88).collect::<String>().replace('&',"&&");
-                    AppendMenuW(m,MF_STRING,i+10,wide(&title).as_ptr());
+                    let title=name.chars().filter(|c|!c.is_control()).take(88).collect::<String>();
+                    rows.push((i+10,title));
                 }
-                if page+15<items.len(){AppendMenuW(m,MF_STRING,2,wide("Next page").as_ptr());}
-                ClientToScreen(self.hwnd,&mut pt);
-                let n=TrackPopupMenu(m,TPM_RIGHTALIGN|TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,self.hwnd,null());
-                DestroyMenu(m);n as usize
-            };
+            if page+15<items.len(){rows.push((2,"Next page".to_string()));}
+            let cmd=self.popup(rows);
             match cmd{0=>return None,1=>page=page.saturating_sub(15),2=>page+=15,n=>return n.checked_sub(10)}
         }
     }
@@ -115,6 +109,13 @@ impl App {
                     save(&list,false)?;
                 }
                 self.prompt("Bookmark saved.",false);
+            }
+            46=>{
+                let mut list=existing(false)?;
+                if list.is_empty(){return Err("No bookmarks yet.".into())}
+                if let Some(i)=self.pick_saved(&list,false){
+                    if self.prompt("Remove this bookmark?",true){list.remove(i);save(&list,false)?;}
+                }
             }
             SAVED=>{
                 let list=existing(false)?;

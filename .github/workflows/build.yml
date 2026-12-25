@@ -63,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: v0id-windows-0.3.0-build-${{ github.run_number }}-${{ github.run_attempt }}
+          TAG: v0id-windows-0.4.0-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           base="https://github.com/$GH_REPO/releases/download/$TAG"
           cat > notes.md <<EOF
@@ -71,9 +71,10 @@ jobs:
 
           Import password CSVs and bookmark exports from the menu. Windows protects saved logins with DPAPI.
           ![Menu]($base/Menu.png)
+          ![Light theme]($base/Light.png)
           ![Alpine start page]($base/Alpine.png)
           ![Plain dark start page]($base/Midnight.png)
           ![Browser with a local test article]($base/Browsing.png)
           ![Multiple tabs]($base/Tabs.png)
           EOF
-          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.3.0 — Windows" --notes-file notes.md v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt dist/*.png
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.4.0 — Windows" --notes-file notes.md v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt dist/*.png

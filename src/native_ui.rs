@@ -5,8 +5,8 @@ const LINKS: [(&str,&str,&str,u32);4]=[
     ("Reddit","https://www.reddit.com/","r/",rgb(255,167,115)),
     ("Wikipedia","https://en.wikipedia.org/","W",rgb(205,228,242)),
 ];
-const ACCENT:u32=rgb(116,228,203);
-const HOVER:u32=rgb(47,54,65);
+
+
 const TAB_START:i32=50;
 const CLOSE:usize=13;
 const MINIMIZE:usize=11;
@@ -89,36 +89,17 @@ impl App {
             }
         }
     }
-    fn open_menu(&self) {
-        unsafe {
-            let menu=CreatePopupMenu();
-            if menu.is_null(){return;}
-            for (cmd,title) in [(2,"New tab\tCtrl+T"),(3,"Close tab\tCtrl+W"),(6,"Next tab\tCtrl+Tab"),
-                (0,""),(1,"Address bar\tCtrl+L"),(4,"Reload\tCtrl+R"),(9,"Start page\tAlt+Home"),
-                (0,""),(ADD_MARK,"Bookmark this page"),(SAVED,"Bookmarks…"),(FILL,"Fill saved login…"),
-                (0,""),(IMPORT_CSV,"Import passwords (CSV)…"),(IMPORT_LINKS,"Import bookmarks…"),(CLEAR,"Delete saved logins…"),
-                (0,""),(ALPINE,"Alpine wallpaper"),(0,""),(CLOSE,"Quit\tAlt+F4")] {
-                let flags=if cmd==0 {MF_SEPARATOR}else if cmd==ALPINE && self.landscape {MF_CHECKED}else{MF_STRING};
-                AppendMenuW(menu,flags,cmd,wide(title).as_ptr());
-            }
-            let mut pt=POINT{x:self.width-self.px(10),y:self.px(TOP-4)};
-            ClientToScreen(self.hwnd,&mut pt);
-            let cmd=TrackPopupMenu(menu,TPM_RIGHTALIGN|TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,self.hwnd,null());
-            DestroyMenu(menu);
-            if cmd!=0 {PostMessageW(self.hwnd,CTRL,cmd as usize,0);}
-        }
-    }
     fn click(&mut self,x:i32,y:i32) {
         let cmd=self.hit(self.logical(x),self.logical(y));
         if cmd!=0 {self.command(cmd);}
     }
     fn submit_home(&mut self){
-        if let Some(url)=resolve(&self.edit_text(self.search)) {self.navigate(url);}
+        if let Some(url)=search_url(&self.edit_text(self.search)) {self.navigate(url);}
     }
     unsafe fn icon(&self,dc:HDC,key:usize,s:&str,x:i32,y:i32,color:u32) {
         let p=|n| self.px(n);
         let r=rect(p(x-15),p(y-15),p(x+15),p(y+15));
-        if self.hover==key {round(dc,r,if key==CLOSE {rgb(184,58,75)}else{HOVER},p(17));}
+        if self.hover==key {round(dc,r,if key==CLOSE {rgb(184,58,75)}else{palette(8)},p(17));}
         label(dc,self.symbols,s,r,color,DT_CENTER);
     }
     unsafe fn paint(&self,dest:HDC,dirty:RECT) {
@@ -144,34 +125,34 @@ impl App {
         let area=|l,t,r,b| rect(p(l),p(t),p(r),p(b));
         let w=self.logical_width(); let h=self.logical(self.height);
         if dirty.top<p(TOP) {
-            fill(dc,rect(0,0,self.width,p(TOP)),BAR);
-            fill(dc,rect(0,0,self.width,p(43)),BG);
-            fill(dc,rect(0,p(TOP)-1,self.width,p(TOP)),LINE);
-            if self.hover==MENU {round(dc,area(9,7,41,38),HOVER,p(15));}
-            label(dc,self.logo,"ø",area(7,1,43,39),ACCENT,DT_CENTER);
+            fill(dc,rect(0,0,self.width,p(TOP)),palette(1));
+            fill(dc,rect(0,0,self.width,p(43)),palette(0));
+            fill(dc,rect(0,p(TOP)-1,self.width,p(TOP)),palette(4));
+            if self.hover==MENU {round(dc,area(9,7,41,38),palette(8),p(15));}
+            label(dc,self.logo,"ø",area(7,1,43,39),palette(7),DT_CENTER);
             let tw=self.tab_width();
             for (i,t) in self.tabs.items.iter().enumerate() {
                 let x=TAB_START+tw*i as i32;
                 let selected=i==self.tabs.active;
                 let hover=self.hover==SWITCH+i || self.hover==REMOVE+i;
                 if selected || hover {
-                    round(dc,area(x,6,x+tw-3,40),if selected {ACTIVE}else{SURFACE},p(18));
-                } else {fill(dc,area(x+tw-2,14,x+tw-1,31),LINE);}
+                    round(dc,area(x,6,x+tw-3,40),if selected {palette(3)}else{palette(2)},p(18));
+                } else {fill(dc,area(x+tw-2,14,x+tw-1,31),palette(4));}
                 if tw>87 {
-                    label(dc,self.symbols,if t.url.is_empty() {"\u{e80f}"}else{"\u{e774}"},area(x+5,7,x+33,39),if selected{ACCENT}else{MUTED},DT_CENTER);
+                    label(dc,self.symbols,if t.url.is_empty() {"\u{e80f}"}else{"\u{e774}"},area(x+5,7,x+33,39),if selected{palette(7)}else{palette(6)},DT_CENTER);
                 }
                 let start=if tw>87{36}else{8};
-                label(dc,self.bold,&t.title,area(x+start,5,x+tw-30,40),if selected{WHITE}else{MUTED},DT_LEFT);
-                if self.hover==REMOVE+i {round(dc,area(x+tw-27,11,x+tw-5,34),HOVER,p(18));}
-                label(dc,self.small,"\u{e711}",area(x+tw-27,7,x+tw-5,39),MUTED,DT_CENTER);
+                label(dc,self.bold,&t.title,area(x+start,5,x+tw-30,40),if selected{palette(5)}else{palette(6)},DT_LEFT);
+                if self.hover==REMOVE+i {round(dc,area(x+tw-27,11,x+tw-5,34),palette(8),p(18));}
+                label(dc,self.small,"\u{e711}",area(x+tw-27,7,x+tw-5,39),palette(6),DT_CENTER);
             }
-            self.icon(dc,2,"\u{e710}",self.tab_end()+17,22,WHITE);
+            self.icon(dc,2,"\u{e710}",self.tab_end()+17,22,palette(5));
             for (i,s) in ["\u{e921}",if IsZoomed(self.hwnd)!=0{"\u{e923}"}else{"\u{e922}"},"\u{e8bb}"].iter().enumerate(){
                 let x=w-96+i as i32*36;
                 let key=MINIMIZE+i;
-                let color=if self.hover==key {if key==CLOSE {rgb(208,66,84)}else{HOVER}}else{SURFACE};
+                let color=if self.hover==key {if key==CLOSE {rgb(208,66,84)}else{palette(8)}}else{palette(2)};
                 round(dc,area(x-12,10,x+13,35),color,p(26));
-                label(dc,self.small,s,area(x-12,10,x+13,35),WHITE,DT_CENTER);
+                label(dc,self.small,s,area(x-12,10,x+13,35),palette(5),DT_CENTER);
             }
             for (i,(key,s)) in [(7,"\u{e72b}"),(8,"\u{e72a}"),(4,"\u{e72c}"),(9,"\u{e80f}")].iter().enumerate(){
                 let disabled=match *key {
@@ -179,20 +160,20 @@ impl App {
                     8=>!self.view.as_ref().is_some_and(|v|v.can_go_forward().unwrap_or(false)),
                     4=>self.view.is_none(),_=>false
                 };
-                self.icon(dc,*key,s,26+i as i32*36,67,if disabled {rgb(99,111,129)} else {WHITE});
+                self.icon(dc,*key,s,26+i as i32*36,67,if disabled {rgb(99,111,129)} else {palette(5)});
             }
             let focused=GetFocus();
-            round(dc,area(158,49,w-49,85),if focused==self.address {ACCENT}else{LINE},p(23));
-            round(dc,area(159,50,w-50,84),SURFACE,p(22));
+            round(dc,area(158,49,w-49,85),if focused==self.address {palette(7)}else{palette(4)},p(23));
+            round(dc,area(159,50,w-50,84),palette(2),p(22));
             let url=&self.tabs.current().url;
-            label(dc,self.symbols,if url.is_empty(){"\u{e721}"}else{"\u{e774}"},area(166,50,194,84),MUTED,DT_CENTER);
-            self.icon(dc,5,"\u{e72a}",w-69,67,ACCENT);
-            self.icon(dc,MENU,"\u{e700}",w-25,67,WHITE);
-            if self.loading {fill(dc,area(0,TOP-2,w,TOP),ACCENT);}
+            label(dc,self.symbols,if url.is_empty(){"\u{e721}"}else{"\u{e774}"},area(166,50,194,84),palette(6),DT_CENTER);
+            self.icon(dc,5,"\u{e72a}",w-69,67,palette(7));
+            self.icon(dc,MENU,"\u{e700}",w-25,67,palette(5));
+            if self.loading {fill(dc,area(0,TOP-2,w,TOP),palette(7));}
         }
         if self.view.is_some() || dirty.bottom<=p(TOP) {return;}
         let top=p(TOP);
-        fill(dc,rect(0,top,self.width,self.height),BG);
+        fill(dc,rect(0,top,self.width,self.height),palette(0));
         if !self.sky.is_empty() {
             use crate::alpine::{W,H};
             let mut info:BITMAPINFO=std::mem::zeroed();
@@ -207,28 +188,28 @@ impl App {
                 self.sky.as_ptr().cast(),&info,DIB_RGB_COLORS,SRCCOPY);
         }
         let r=self.search_box(); let cx=w/2;
-        label(dc,self.hero,"v0id",area(cx-119,r.top-112,cx+118,r.top-21),WHITE,DT_CENTER);
-        round(dc,area(cx+71,r.top-53,cx+82,r.top-42),ACCENT,p(12));
+        label(dc,self.hero,"v0id",area(cx-119,r.top-112,cx+118,r.top-21),if self.sky.is_empty(){palette(5)}else{rgb(238,242,248)},DT_CENTER);
+        round(dc,area(cx+71,r.top-53,cx+82,r.top-42),palette(7),p(12));
         round(dc,area(r.left-2,r.top+3,r.right+2,r.bottom+5),rgb(13,22,36),p(33));
         let focus=GetFocus()==self.search || self.hover==SEARCH_HOME;
-        round(dc,r_scale(r,self.scale),if focus{ACCENT}else{rgb(95,121,142)},p(30));
-        round(dc,area(r.left+1,r.top+1,r.right-1,r.bottom-1),SURFACE,p(29));
-        label(dc,self.symbols,"\u{e721}",area(r.left+11,r.top,r.left+47,r.bottom),ACCENT,DT_CENTER);
-        round(dc,area(r.right-45,r.top+9,r.right-9,r.bottom-9),if self.hover==SUBMIT_HOME{WHITE}else{ACCENT},p(20));
-        label(dc,self.symbols,"\u{e72a}",area(r.right-45,r.top,r.right-9,r.bottom),BG,DT_CENTER);
+        round(dc,r_scale(r,self.scale),if focus{palette(7)}else{rgb(95,121,142)},p(30));
+        round(dc,area(r.left+1,r.top+1,r.right-1,r.bottom-1),palette(2),p(29));
+        label(dc,self.symbols,"\u{e721}",area(r.left+11,r.top,r.left+47,r.bottom),palette(7),DT_CENTER);
+        round(dc,area(r.right-45,r.top+9,r.right-9,r.bottom-9),if self.hover==SUBMIT_HOME{palette(5)}else{palette(7)},p(20));
+        label(dc,self.symbols,"\u{e72a}",area(r.right-45,r.top,r.right-9,r.bottom),palette(0),DT_CENTER);
         for (i,(name,_,mark,color)) in LINKS.iter().enumerate(){
             let x=cx-232+i as i32*116;
             let y=r.bottom+22;
-            round(dc,area(x,y,x+108,y+40),if self.hover==SITE+i{HOVER}else{BAR},p(21));
-            label(dc,self.bold,mark,area(x+5,y,x+37,y+40),*color,DT_CENTER);
-            label(dc,self.bold,name,area(x+37,y,x+105,y+40),WHITE,DT_LEFT);
+            round(dc,area(x,y,x+108,y+40),if self.hover==SITE+i{palette(8)}else{palette(1)},p(21));
+            label(dc,self.bold,mark,area(x+5,y,x+37,y+40),if palette(5)&255<100{palette(7)}else{*color},DT_CENTER);
+            label(dc,self.bold,name,area(x+37,y,x+105,y+40),palette(5),DT_LEFT);
         }
         if !self.status.is_empty() {
-            round(dc,area(18,h-52,w-76,h-12),BAR,p(18));
-            label(dc,self.normal,&self.status,area(30,h-52,w-88,h-12),WHITE,DT_CENTER);
+            round(dc,area(18,h-52,w-76,h-12),palette(1),p(18));
+            label(dc,self.normal,&self.status,area(30,h-52,w-88,h-12),palette(5),DT_CENTER);
         }
-        round(dc,area(w-56,h-56,w-16,h-16),if self.hover==WALL{HOVER}else{BAR},p(40));
-        label(dc,self.symbols,"\u{e91b}",area(w-56,h-56,w-16,h-16),WHITE,DT_CENTER);
+        round(dc,area(w-56,h-56,w-16,h-16),if self.hover==WALL{palette(8)}else{palette(1)},p(40));
+        label(dc,self.symbols,"\u{e91b}",area(w-56,h-56,w-16,h-16),palette(5),DT_CENTER);
     }
 }
 

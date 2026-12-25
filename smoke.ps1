@@ -73,6 +73,9 @@ try {
   Start-Sleep -Seconds 2
   Write-Host "Native start page"
   & ./measure-memory.ps1 -RootPid $browser.Id
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,32,0)
+  Save-BrowserFrame 'Light'
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,33,0)
   Save-BrowserFrame 'Alpine'
   # Native menus occupy their own top-level HWND. Print only this process's
   # menu, at its exact window coordinates, over its own browser capture.
