@@ -18,6 +18,7 @@ final class Page {
     var readingURL:URL?
     var fetch:Task<Void,Never>?
     deinit{fetch?.cancel()}
+    var sleepingURL:URL?
     var snapshot:UIImage?
     var engine:WKWebView?
     let isolated:Bool
@@ -133,7 +134,7 @@ final class Browser:UIViewController,WKNavigationDelegate,WKUIDelegate,UITextFie
     }
     func appearance(){
         overrideUserInterfaceStyle=UIUserInterfaceStyle(rawValue:prefs.integer(forKey:"style")) ?? .unspecified
-        view.tintColor=accent;progress.progressTintColor=accent;art.isHidden=prefs.bool(forKey:"plain")
+        view.tintColor=accent;progress.progressTintColor=accent;art.isHidden=lowMemory || prefs.bool(forKey:"plain")
         let title=NSMutableAttributedString(string:"v0id",attributes:[.foregroundColor:art.isHidden ? UIColor.label : UIColor.white])
         title.append(NSAttributedString(string:".",attributes:[.foregroundColor:accent]));logo.attributedText=title
         artwork();menus()
@@ -173,7 +174,13 @@ final class Browser:UIViewController,WKNavigationDelegate,WKUIDelegate,UITextFie
     func show(_ i:Int){
         view.endEditing(true)
         for v in content.subviews where v !== home {v.removeFromSuperview()}
-        selected=i;stateObservers.removeAll();observing=nil;progress.isHidden=true
+        selected=i
+        if let link=current.sleepingURL {
+            current.sleepingURL=nil
+            go(link.absoluteString)
+            return
+        }
+        stateObservers.removeAll();observing=nil;progress.isHidden=true
         if let w=web{
             let changed:()->Void = { [weak self,weak w] in
                 DispatchQueue.main.async{
@@ -273,7 +280,7 @@ final class Browser:UIViewController,WKNavigationDelegate,WKUIDelegate,UITextFie
             item("Clear website data","trash"){b in b.confirm("Clear website data?","This signs you out of websites.","Clear",danger:true){WKWebsiteDataStore.default().removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast){b.notice("Website data cleared")}}},
             item("Delete saved logins","trash"){$0.removeLogins()}
         ])
-        let settings=UIMenu(title:"Settings",image:UIImage(systemName:"gearshape"),children:[style,engines,privacy,item("About v0id","info.circle"){$0.notice("v0id Alpine 0.6.2","Direct browsing · Rust + WebKit. Private tabs use temporary website data. No Tor routing.")}])
+        let settings=UIMenu(title:"Settings",image:UIImage(systemName:"gearshape"),children:[style,engines,privacy,item("About v0id","info.circle"){$0.notice("v0id Alpine 0.7.0","Direct browsing · Rust + WebKit. Private tabs use temporary website data. No Tor routing.")}])
         var actions:[UIMenuElement]=[
             item("New tab","plus"){$0.newPage(false)},item("New private tab","lock"){$0.newPage(true)},
             item("New text-only tab","doc.plaintext"){$0.newReader()},
@@ -299,11 +306,19 @@ final class Browser:UIViewController,WKNavigationDelegate,WKUIDelegate,UITextFie
         if let link=current.readingURL?.absoluteString {
             actions.insert(item("Open full site","safari"){b in if b.pages.count<16{b.newPage(true);b.go(link)}else{b.notice("Close a tab first")}},at:4)
         }
+        let saving=item("Low Memory Mode","leaf"){b in
+            b.prefs.set(!b.lowMemory,forKey:"lowMemory")
+            if b.lowMemory {for p in b.pages {p.snapshot=nil}}
+            b.appearance()
+        }
+        saving.state=lowMemory ? .on : .off
+        actions.insert(saving,at:3)
+        if lowMemory {actions.insert(item("Sleep background tabs…","moon.zzz"){$0.sleepBackground()},at:4)}
         menuButton.menu=UIMenu(children:actions)
         tabButton.accessibilityLabel="Tabs, \(pages.count) open"
         tabButton.setImage(UIImage(systemName:current.isolated ? "lock.square.stack":"square.on.square"),for:.normal)
         tabButton.menu=UIMenu(children:pages.enumerated().map{i,page in
-            let a=item(page.readingURL?.host ?? page.engine?.title ?? (page.reader == nil ? "New tab" : "Text only"),page.isolated ? "lock":"globe"){$0.show(i)}
+            let a=item(page.sleepingURL?.host ?? page.readingURL?.host ?? page.engine?.title ?? (page.reader == nil ? "New tab" : "Text only"),page.isolated ? "lock":"globe"){$0.show(i)}
             a.state=i==selected ? .on:.off;return a
         })
     }
@@ -456,12 +471,39 @@ extension Browser {
         let i=selected+(g.direction == .left ? 1 : -1)
         if pages.indices.contains(i){show(i)}else if i==pages.count{newPage(current.isolated)}
     }
+    var lowMemory:Bool{prefs.bool(forKey:"lowMemory")}
+    func sleepBackground(){
+        guard activeTransfers.isEmpty else{notice("Wait for downloads to finish");return}
+        let candidates=pages.filter{p in
+            guard p !== current,!p.isolated,let w=p.engine,!w.isLoading,let u=w.url,u.scheme=="https",u.user==nil,u.password==nil else{return false}
+            return true
+        }
+        guard !candidates.isEmpty else{notice("No eligible tabs","Only loaded background HTTPS tabs outside private browsing can sleep.");return}
+        confirm("Sleep background tabs?","Only the URL will be kept. Forms and page history will be lost. Skip any tab playing media. The current tab stays open.","Choose tabs"){[weak self] in
+            guard let self=self else{return}
+            let sheet=UIAlertController(title:"Select a tab to sleep",message:"Reopen it from Tabs to reload.",preferredStyle:.actionSheet)
+            for p in candidates {
+                guard let w=p.engine,let url=w.url else{continue}
+                sheet.addAction(UIAlertAction(title:(url.host ?? "Page")+" · "+(w.title ?? ""),style:.default){[weak self,weak w,weak p] _ in
+                    guard let self=self,let p=p,let w=w,p !== self.current,p.engine===w,w.url==url,!w.isLoading,self.activeTransfers.isEmpty else{return}
+                    w.requestMediaPlaybackState{[weak self,weak w,weak p] state in
+                        guard let self=self,let p=p,let w=w,p !== self.current,p.engine===w,w.url==url,!w.isLoading,self.activeTransfers.isEmpty else{return}
+                        guard state == .none || state == .paused else{self.notice("Media is active","Pause playback before sleeping this tab.");return}
+                        p.sleepingURL=url;p.snapshot=nil
+                        w.navigationDelegate=nil;w.uiDelegate=nil;p.engine=nil
+                        self.menus()
+                    }
+                })
+            }
+            sheet.addAction(UIAlertAction(title:"Cancel",style:.cancel));self.anchor(sheet)
+        }
+    }
     func snapshot(){
-        guard !current.isolated,let w=web,w.bounds.width>0,w.bounds.height>0 else{return}
+        guard !lowMemory,!current.isolated,let w=web,w.bounds.width>0,w.bounds.height>0 else{return}
         let c=WKSnapshotConfiguration();c.snapshotWidth=112
         let url=w.url
-        w.takeSnapshot(with:c){[weak p=current,weak w] image,_ in
-            guard let p=p,let w=w,p.engine===w,w.url==url else{return}
+        w.takeSnapshot(with:c){[weak self,weak p=current,weak w] image,_ in
+            guard self?.lowMemory==false,let p=p,let w=w,p.engine===w,w.url==url else{return}
             p.snapshot=image
         }
     }
@@ -559,14 +601,14 @@ final class TabGrid:UICollectionViewController,UICollectionViewDelegateFlowLayou
         v.layer.borderColor=b.accent.cgColor;v.layer.borderWidth=b.current===p ? 2:0
         v.backgroundColor = .secondarySystemGroupedBackground
         let text=UILabel();text.font = .preferredFont(forTextStyle:.caption1)
-        text.text=p.reader != nil ? "Text only" : p.isolated ? "Private" : p.engine?.title ?? p.engine?.url?.host ?? "Start page"
+        text.text=p.sleepingURL?.host ?? (p.reader != nil ? "Text only" : p.isolated ? "Private" : p.engine?.title ?? p.engine?.url?.host ?? "Start page"
         let close=UIButton(type:.system)
         close.setImage(UIImage(systemName:"xmark.circle.fill"),for:.normal);close.accessibilityLabel="Close tab"
         close.addAction(UIAction{[weak self,weak b,weak p] _ in
             guard let b=b,let i=b.pages.firstIndex(where:{$0===p}) else{return}
             b.close(i);self?.collectionView.reloadData()
         },for:.touchUpInside)
-        let image=UIImageView(image:p.snapshot ?? UIImage(systemName:p.reader != nil ? "doc.plaintext":p.isolated ? "lock.fill":"mountain.2.fill"))
+        let image=UIImageView(image:p.snapshot ?? UIImage(systemName:p.sleepingURL != nil ? "moon.zzz.fill" : p.reader != nil ? "doc.plaintext":p.isolated ? "lock.fill":"mountain.2.fill"))
         image.contentMode=p.snapshot==nil ? .center:.scaleAspectFill;image.clipsToBounds=true
         image.backgroundColor=b.accent.withAlphaComponent(0.10)
         for sub in [image,text,close] as [UIView]{sub.translatesAutoresizingMaskIntoConstraints=false;v.addSubview(sub)}
