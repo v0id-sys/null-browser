@@ -18,7 +18,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
-          $file=Join-Path $PWD 'v0id-browser.exe'
+          $file=Join-Path $env:USERPROFILE 'Downloads\v0id-browser.exe'
+          New-Item -Force -ItemType Directory (Split-Path $file) | Out-Null
           Invoke-WebRequest -Uri $env:ASSET -OutFile $file
           $hash=(Get-FileHash $file).Hash
           Write-Host "SHA256 $hash"
@@ -26,7 +27,9 @@ jobs:
           Get-AuthenticodeSignature $file | Format-List Status,StatusMessage
           Get-MpComputerStatus | Format-List AMServiceEnabled,AntivirusEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated
           $scanner=Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
-          & $scanner -Scan -ScanType 3 -File $file
+          $result=& $scanner -Scan -ScanType 3 -File $file
+          $result
+          if ($result -match 'skipped' -or !($result -match 'no threats')) {throw 'No confirmed scan verdict'}
           if ($LASTEXITCODE -ne 0 -or !(Test-Path $file)) {throw 'Scan error or detection'}
           if ((Get-FileHash $file).Hash -ne $env:EXPECTED) {throw 'File changed'}
   clamav:
