@@ -1,4 +1,4 @@
-# v0id Browser 0.5.0 · Alpine
+# v0id Browser 0.7.0 · Alpine
 
 A Windows 11 x64 browser with a Linux desktop feel. [Open Releases](https://github.com/v0id-sys/null-browser/releases) and choose the newest **v0id Browser — Windows x64** preview. Download the standalone `v0id-browser.exe` or extract `v0id-Windows-x64.zip` for the memory tool. Requires the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The test executable is unsigned.
 
@@ -42,3 +42,7 @@ Import bookmarks accepts exported HTML or compatible Chromium and Firefox JSON, 
 ## Low-memory reading
 
 Choose ☰ → Text only on a fresh tab, then enter a direct public HTTPS article URL. This persistent option fetches UTF-8 HTML up to 1 MiB with WinHTTP and shows plain text in a native scrolling control. No scripts, linked media, tracking pixels, sign-in cookies, redirects or interactive links. Switching modes reloads the active address and discards live page state. Disable Text only for full websites and video. Text mode works best with direct article links. WebView2 remains required for full browsing.
+
+## Gaming mode
+
+Use ☰ → Gaming mode or Ctrl+F8 to skip start-page artwork and mark the web view as hidden when minimised. This leaves the current page loaded. Websites may pause when hidden. The previous-tab preference remains in effect. For a larger saving use Sleep this tab after saving your work. This unloads the foreground page, interrupting any playback, and F5 requests its URL again. No CPU or RAM ceiling is enforced.

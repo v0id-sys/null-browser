@@ -119,7 +119,7 @@ impl App {
         let data = profile();
         std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
         Ok(Self { hwnd, reader,pending:None,address, search, symbols:icon_font(16.),small:icon_font(11.),
-            hover:0,landscape:!prefs().plain,sky:if prefs().plain{vec![]}else{crate::alpine::render()},host, edit_brush: CreateSolidBrush(palette(2)),
+            hover:0,landscape:!prefs().plain&&!prefs().gaming,sky:if prefs().plain||prefs().gaming{vec![]}else{crate::alpine::render()},host, edit_brush: CreateSolidBrush(palette(2)),
             normal, bold: font(13, 600), logo: font(28, 700), hero: font(69, 700), scale,
             context: WebContext::new(Some(data)), tabs: Tabs::new(), view: None, generation: 0,serial:0,parked:None,recent:vec![],
             loading: false, status: String::new(), width: 0, height: 0 })
@@ -175,6 +175,27 @@ impl App {
         if let Some(v) = &self.view {
             if let Ok(url) = v.url() { if web_url(&url) { self.tabs.current_mut().url = url; } }
         }
+    }
+    fn sleeping(&self)->bool {
+        self.view.is_none()&&!self.reading()&&!self.tabs.current().url.is_empty()
+    }
+    fn standby(&mut self){
+        if self.sleeping(){self.restore();return}
+        if self.view.is_none(){self.prompt("Open a website in full mode first.",false);return}
+        if !self.prompt("Sleep the current tab? Only its URL will remain. This stops playback and can interrupt downloads or discard unsaved forms and page history. Press F5 to reload later.",true){return}
+        self.save_url();
+        self.unload();
+        self.sync_wallpaper();
+        self.search_layout();
+        self.status="Tab asleep   ·   Press F5 to reload".into();
+        unsafe{
+            SetWindowTextW(self.hwnd,wide("Tab asleep — v0id Browser").as_ptr());
+            SetWindowTextW(self.search,wide("").as_ptr());
+            SetFocus(self.search);
+        }
+    }
+    fn update_visibility(&self,minimized:bool){
+        if let Some(v)=&self.view {let _=v.set_visible(!(minimized&&prefs().gaming));}
     }
     fn unload(&mut self) {
         self.serial+=1;self.generation=self.serial;
@@ -327,6 +348,7 @@ impl App {
     fn command(&mut self, id: usize) {
         match id {
             1 => self.focus_address(), 2 => self.new_tab(), 3 => self.close(self.tabs.active),
+            4 if self.sleeping()=>self.restore(),
             4 if self.reading()=>self.begin_article(self.tabs.current().url.clone()),
             4 => { if let Some(v) = &self.view { let _ = v.reload(); } },
             5 => self.submit(),
@@ -338,6 +360,12 @@ impl App {
             MAXIMIZE => unsafe { PostMessageW(self.hwnd,WM_SYSCOMMAND,if IsZoomed(self.hwnd)!=0 {SC_RESTORE} else {SC_MAXIMIZE} as usize,0); },
             CLOSE => unsafe { PostMessageW(self.hwnd,WM_CLOSE,0,0); },
             WALL | ALPINE | 31..=40 => self.apply(id),
+            49=>{
+                self.apply(49);
+                self.update_visibility(unsafe{IsIconic(self.hwnd)!=0});
+                self.layout();
+            }
+            50=>self.standby(),
             48=>{
                 if self.view.is_some()||self.parked.is_some(){
                     if !self.prompt("Changing modes unloads open pages and may discard unsaved input. Continue?",true){return}
@@ -461,7 +489,12 @@ unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT 
         let Ok(mut a)=cell.try_borrow_mut() else {return None};
         let a=a.as_mut()?;
         match msg {
-            WM_SIZE => { if w!=SIZE_MINIMIZED as usize{a.layout();} Some(0) }
+            WM_SIZE => {
+                let minimized=w==SIZE_MINIMIZED as usize;
+                if prefs().gaming {a.update_visibility(minimized);}
+                if !minimized{a.layout();}
+                Some(0)
+            }
             WM_RBUTTONUP=>{a.open_menu();Some(0)}
             WM_MOUSEMOVE=>{
                 let mut track=TRACKMOUSEEVENT{cbSize:std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
@@ -497,7 +530,7 @@ unsafe fn shortcut(hwnd: HWND,msg: &MSG) -> bool {
     let edit=APP.with(|c|c.try_borrow().ok().and_then(|a|a.as_ref().map(|a|if a.address==msg.hwnd {5}else if a.search==msg.hwnd {SUBMIT_HOME}else{0})).unwrap_or(0));
     if edit!=0 && ctrl && msg.wParam==0x41 {SendMessageW(msg.hwnd,0x00b1,0,-1);return true;}
     let id=match (ctrl,alt,msg.wParam as u32) {
-        (true,false,68)=>ADD_MARK,(true,false,66)=>SAVED,(true,false,72)=>43,(true,false,74)=>44,(true,false,0x4C)=>1, (true,false,0x54)=>2, (true,false,0x57)=>3,
+        (true,false,0x77)=>49, (true,false,68)=>ADD_MARK,(true,false,66)=>SAVED,(true,false,72)=>43,(true,false,74)=>44,(true,false,0x4C)=>1, (true,false,0x54)=>2, (true,false,0x57)=>3,
         (true,false,0x52)=>4, (true,false,9)=>6, (false,true,0x25)=>7, (false,true,0x27)=>8,
         (false,false,0x74)=>4,
         (false,true,0x24)=>9,

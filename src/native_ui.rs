@@ -158,7 +158,7 @@ impl App {
                 let disabled=match *key {
                     7=>!self.view.as_ref().is_some_and(|v|v.can_go_back().unwrap_or(false)),
                     8=>!self.view.as_ref().is_some_and(|v|v.can_go_forward().unwrap_or(false)),
-                    4=>self.view.is_none() && !self.reading(),_=>false
+                    4=>self.view.is_none() && !self.reading() && !self.sleeping(),_=>false
                 };
                 self.icon(dc,*key,s,26+i as i32*36,67,if disabled {rgb(99,111,129)} else {palette(5)});
             }
@@ -168,7 +168,7 @@ impl App {
             let url=&self.tabs.current().url;
             label(dc,self.symbols,if url.is_empty(){"\u{e721}"}else{"\u{e774}"},area(166,50,194,84),palette(6),DT_CENTER);
             self.icon(dc,5,"\u{e72a}",w-69,67,palette(7));
-            self.icon(dc,MENU,"\u{e700}",w-25,67,palette(5));
+            self.icon(dc,MENU,"\u{e700}",w-25,67,if prefs().gaming{palette(7)}else{palette(5)});
             if self.loading {fill(dc,area(0,TOP-2,w,TOP),palette(7));}
         }
         if self.view.is_some() || self.reading() || dirty.bottom<=p(TOP) {return;}

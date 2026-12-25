@@ -4,6 +4,9 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class WindowProbe {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h,int cmd);
+  [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h,int id);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -156,6 +159,30 @@ footer{border-top:1px solid #c7d1cb;border-bottom:0;font-size:14px}
   Write-Host "Local HTML page loaded"
   & ./measure-memory.ps1 -RootPid $browser.Id
   Save-BrowserFrame 'Browsing'
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,49,0)
+  Start-Sleep -Milliseconds 500
+  [void][WindowProbe]::ShowWindow($hwnd,6)
+  Start-Sleep -Seconds 3
+  Write-Host "Minimized gaming mode"
+  & ./measure-memory.ps1 -RootPid $browser.Id
+  [void][WindowProbe]::ShowWindow($hwnd,9)
+  Start-Sleep -Milliseconds 500
+  $browser.Refresh()
+  if ($browser.MainWindowTitle -notlike '*Alpine Field Notes*') {throw 'Lost active page on restore'}
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,50,0)
+  Start-Sleep -Seconds 1
+  $dlg=[WindowProbe]::GetLastActivePopup($hwnd)
+  if ($dlg -eq $hwnd -or $dlg -eq 0) {throw 'Missing sleep confirmation'}
+  $yes=[WindowProbe]::GetDlgItem($dlg,6)
+  if ($yes -eq 0) {throw 'Missing sleep button'}
+  [void][WindowProbe]::PostMessage($yes,245,0,0)
+  Start-Sleep -Seconds 5
+  $browser.Refresh()
+  if ($browser.MainWindowTitle -notlike 'Tab asleep*') {throw 'Tab sleep failed'}
+  Write-Host "Manual standby sample"
+  & ./measure-memory.ps1 -RootPid $browser.Id
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,49,0)
+  Start-Sleep -Milliseconds 300
   [void][WindowProbe]::PostMessage($hwnd,0x8002,2,0)
   Start-Sleep -Milliseconds 600
   $browser.Refresh()
