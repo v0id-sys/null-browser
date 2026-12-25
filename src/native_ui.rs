@@ -69,13 +69,23 @@ impl App {
         0
     }
     fn hover_at(&mut self,x:i32,y:i32) {
-        let key=self.hit(self.logical(x),self.logical(y));
+        let key=if x<0 || y<0 {0}else{self.hit(self.logical(x),self.logical(y))};
         if key!=self.hover {
+            let previous=self.hover;
             self.hover=key;
-            unsafe {
-                let h=self.px(TOP);
-                let region=if y>=h {rect(0,h,self.width,self.height)}else{rect(0,0,self.width,h)};
-                InvalidateRect(self.hwnd,&region,0);
+            for part in [previous,key] {
+                let r=self.search_box();
+                let bounds=match part {
+                    0=>continue,
+                    WALL=>rect(self.width-self.px(64),self.height-self.px(64),self.width,self.height),
+                    SEARCH_HOME|SUBMIT_HOME=>r_scale(rect(r.left-4,r.top-4,r.right+4,r.bottom+6),self.scale),
+                    n if (SITE..SITE+LINKS.len()).contains(&n)=>{
+                        let left=self.logical_width()/2-232+(n-SITE) as i32*116;
+                        r_scale(rect(left-1,r.bottom+21,left+109,r.bottom+63),self.scale)
+                    },
+                    _=>rect(0,0,self.width,self.px(TOP)),
+                };
+                unsafe {InvalidateRect(self.hwnd,&bounds,0);}
             }
         }
     }
@@ -146,7 +156,7 @@ impl App {
                     round(dc,area(x,6,x+tw-3,40),if selected {ACTIVE}else{SURFACE},p(18));
                 } else {fill(dc,area(x+tw-2,14,x+tw-1,31),LINE);}
                 if tw>87 {
-                    self.icon(dc,SWITCH+i,if t.url.is_empty() {"\u{e80f}"}else{"\u{e774}"},x+19,23,if selected{ACCENT}else{MUTED});
+                    label(dc,self.symbols,if t.url.is_empty() {"\u{e80f}"}else{"\u{e774}"},area(x+5,7,x+33,39),if selected{ACCENT}else{MUTED},DT_CENTER);
                 }
                 let start=if tw>87{36}else{8};
                 label(dc,self.bold,&t.title,area(x+start,5,x+tw-30,40),if selected{WHITE}else{MUTED},DT_LEFT);

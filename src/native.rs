@@ -145,7 +145,10 @@ impl App {
         if let Some(v) = &self.view { let _ = v.set_bounds(self.bounds()); }
         self.redraw();
     }
-    fn redraw(&self) { unsafe { InvalidateRect(self.hwnd, null(), 0); } }
+    fn redraw(&self) { unsafe {
+        if self.view.is_some() {InvalidateRect(self.hwnd,&rect(0,0,self.width,self.px(TOP)),0);}
+        else {InvalidateRect(self.hwnd,null(),0);}
+    } }
     fn set_address(&self, s: &str) { unsafe { SetWindowTextW(self.address, wide(s).as_ptr()); } }
     fn edit_text(&self, edit:HWND) -> String {
         unsafe {
@@ -379,6 +382,12 @@ unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT 
         if let Some(b)=brush {return b as LRESULT;}
         SetDCBrushColor(dc,SURFACE);return GetStockObject(DC_BRUSH) as LRESULT;
     }
+    if msg==WM_PRINTCLIENT {
+        APP.with(|cell|{if let Ok(state)=cell.try_borrow(){if let Some(a)=state.as_ref(){
+            a.draw(w as HDC,rect(0,0,a.width,a.height));
+        }}});
+        return 0;
+    }
     if msg==WM_PAINT {
         let mut ps:PAINTSTRUCT=std::mem::zeroed();
         let dc=BeginPaint(hwnd,&mut ps);
@@ -396,7 +405,7 @@ unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT 
                 TrackMouseEvent(&mut track);
                 a.hover_at(l as i16 as i32,(l>>16) as i16 as i32);Some(0)
             }
-            0x02a3=>{if a.hover!=0{a.hover=0;a.redraw();} Some(0)}
+            0x02a3=>{if a.hover!=0{a.hover_at(-10,-10);} Some(0)}
             WM_COMMAND=>{if (w>>16)==0x100 || (w>>16)==0x200 {a.redraw();}Some(0)}
             WM_MBUTTONDOWN=>{
                 let key=a.hit(a.logical(l as i16 as i32),a.logical((l>>16) as i16 as i32));
@@ -406,9 +415,7 @@ unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT 
             WM_LBUTTONDOWN => {
                 a.click((l as u16 as i16) as i32, ((l>>16) as u16 as i16) as i32); Some(0)
             }
-            WM_CTLCOLOREDIT => {
-                let dc=w as HDC; SetTextColor(dc,WHITE); SetBkColor(dc,SURFACE); Some(a.edit_brush as LRESULT)
-            }
+
             EVENTS => { let pending=QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()));
                 for n in pending { a.notice(n); } Some(0) }
             CTRL => { a.command(w); Some(0) }
@@ -443,7 +450,7 @@ pub fn run() {
         let inst=GetModuleHandleW(null());
         let class=wide("V0idNativeBrowser");
         let wc=WNDCLASSW {style:CS_HREDRAW|CS_VREDRAW,lpfnWndProc:Some(wndproc),
-            hInstance:inst,hCursor:LoadCursorW(null_mut(),IDC_ARROW),lpszClassName:class.as_ptr(),
+            hInstance:inst,hIcon:LoadIconW(inst,1usize as *const u16),hCursor:LoadCursorW(null_mut(),IDC_ARROW),lpszClassName:class.as_ptr(),
             ..std::mem::zeroed()};
         RegisterClassW(&wc);
         let hwnd=CreateWindowExW(0,class.as_ptr(),wide("v0id Browser").as_ptr(),

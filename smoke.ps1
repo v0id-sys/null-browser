@@ -1,8 +1,15 @@
 $ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class WindowProbe {
+  [DllImport("user32.dll")]
+  public static extern bool PrintWindow(IntPtr window,IntPtr dc,uint flags);
+  [DllImport("user32.dll")]
+  public static extern bool MoveWindow(IntPtr window,int x,int y,int width,int height,bool redraw);
+  [DllImport("user32.dll")]
+  public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
   public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr previous, string name, string title);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
@@ -11,6 +18,26 @@ public static class WindowProbe {
   public static extern bool PostMessage(IntPtr window, uint msg, IntPtr w, IntPtr l);
 }
 '@
+function Save-BrowserFrame([string]$Name) {
+  # Only the test browser's own client area, never the desktop.
+  Start-Sleep -Milliseconds 500
+  $bmp = [System.Drawing.Bitmap]::new(1200,760,[System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+  try {
+    $graphics = [System.Drawing.Graphics]::FromImage($bmp)
+    $dc = $graphics.GetHdc()
+    try {
+      if (-not [WindowProbe]::PrintWindow($hwnd,$dc,3)) {throw "Window capture failed"}
+    } finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+    $palette = @{}
+    for ($x=9;$x -lt 1200;$x+=13) {
+      for ($y=4;$y -lt 760;$y+=13) { $palette[$bmp.GetPixel($x,$y).ToArgb()]=$true }
+    }
+    if ($palette.Count -lt 10) {throw "Blank window capture for $Name"}
+    $bmp.Save((Join-Path $PWD "dist/$Name.png"),[System.Drawing.Imaging.ImageFormat]::Png)
+    Write-Host "Saved $Name.png with $($palette.Count) sampled colours"
+  } finally { $bmp.Dispose() }
+}
+[void][WindowProbe]::SetThreadDpiAwarenessContext(-4)
 $browser=Start-Process -FilePath (Resolve-Path dist/v0id-browser.exe).Path -PassThru
 $server = $null
 try {
@@ -22,9 +49,16 @@ try {
   }
   $hwnd=$browser.MainWindowHandle
   if ($hwnd -eq 0) {throw "No native window appeared"}
+  [void][WindowProbe]::MoveWindow($hwnd,0,0,1200,760,$true)
   Start-Sleep -Seconds 2
   Write-Host "Native start page"
   & ./measure-memory.ps1 -RootPid $browser.Id
+  Save-BrowserFrame 'Alpine'
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,14,0)
+  Save-BrowserFrame 'Midnight'
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,14,0)
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,2,0)
+  Start-Sleep -Milliseconds 300
   $field=[WindowProbe]::FindWindowEx($hwnd,0,'Edit',$null)
   if ($field -eq 0) {throw "No search control"}
   $server=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
@@ -42,7 +76,20 @@ try {
         $data=New-Object byte[] 4096
         try {$size=$stream.Read($data,0,$data.Length)} catch {continue}
         if ($size -gt 0) {
-          $html='<!doctype html><title>AlpineTestPage</title><h1>Test page</h1><p>Local WebView2 smoke check</p>'
+          $html=@'
+<!doctype html><meta charset="utf-8"><title>Alpine Field Notes</title>
+<style>
+body{margin:0;background:#eff2ee;color:#162a2b;font:16px "Segoe UI",sans-serif}main{width:78%;max-width:880px;margin:auto}
+header,footer{display:flex;align-items:center;justify-content:space-between;padding:26px 0;border-bottom:1px solid #c7d1cb}
+aside{font:13px Consolas,monospace;color:#406660;letter-spacing:2px}h1{font:normal 62px/1.06 Georgia,serif;letter-spacing:-2px;margin:19px 0}
+article{padding:65px 0 47px}p{font:20px/1.6 Georgia,serif;color:#46625e;max-width:610px}
+footer{border-top:1px solid #c7d1cb;border-bottom:0;font-size:14px}
+</style>
+<main><header><strong>Alpine Field Notes</strong><aside>FIELD JOURNAL</aside></header>
+<article><aside>01 &nbsp; / &nbsp; THE HIGH COUNTRY</aside><h1>First light on the ridge</h1>
+<p>The trail climbs through the last stand of snow gums. Above the tree line, the only sound is the wind moving through the grass.</p></article>
+<footer><span>Morning walk</span><span>3 min read</span></footer></main>
+'@
           $bytes=[Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html`r`nContent-Length: $($html.Length)`r`nConnection: close`r`n`r`n$html")
           $stream.Write($bytes,0,$bytes.Length)
         }
@@ -51,16 +98,18 @@ try {
     Start-Sleep -Milliseconds 100
     $browser.Refresh()
     if ($browser.HasExited) {throw "Browser exited during navigation"}
-    if ($browser.MainWindowTitle -like '*AlpineTestPage*') {break}
+    if ($browser.MainWindowTitle -like '*Alpine Field Notes*') {break}
   } while ([DateTime]::UtcNow -lt $until)
-  if ($browser.MainWindowTitle -notlike '*AlpineTestPage*') {throw "WebView2 did not display the local fixture within 30 seconds"}
+  if ($browser.MainWindowTitle -notlike '*Alpine Field Notes*') {throw "WebView2 did not display the local fixture within 30 seconds"}
   Start-Sleep -Seconds 3
   Write-Host "Local HTML page loaded"
   & ./measure-memory.ps1 -RootPid $browser.Id
+  Save-BrowserFrame 'Browsing'
   [void][WindowProbe]::PostMessage($hwnd,0x8002,2,0)
   Start-Sleep -Milliseconds 600
   $browser.Refresh()
   if ($browser.MainWindowTitle -ne 'v0id Browser') {throw "New tab failed"}
+  Save-BrowserFrame 'Tabs'
   Write-Host "New-tab smoke test passed"
 } finally {
   if ($server) {$server.Stop()}
