@@ -101,10 +101,12 @@ pub fn render() -> Vec<u32> {
         for x in 0..W {
             let jitter=random((y*W+x/13) as u32)%11;
             let src=(368-depth/2-jitter as usize)*W+x;
-            let water=mix(px[src],0x5d98a1,0.54-depth as f32/300.);
+            let water=mix(px[src],0x6095b8,0.63-depth as f32/300.);
             let glint=((x as i32-433).abs() as f32/110.).min(1.);
             let c=mix(water,0xf2ba96,(1.-glint)*(0.16+0.28*jitter as f32/11.));
-            px[y*W+x]=mix(c,0x0b1525,depth as f32/124.);
+            let r=random((y*119+x/17) as u32);
+            let c=if r%7==1 {mix(c,0xa5c7d5,0.14)}else{c};
+            px[y*W+x]=mix(c,0x0b1525,depth as f32/126.);
         }
     }
     for (n,col) in [0x142236,0x0b1625,0x080e19].into_iter().enumerate() {
@@ -115,11 +117,21 @@ pub fn render() -> Vec<u32> {
             let slope=d as f32/limit as f32;
             let base=[296,327,387][n]+(slope*[78.,86.,105.][n]) as i32
                 +(noise(x,63,80+n as u32)*16.+noise(x,17,92)*6.) as i32;
-            for y in base as usize..H {px[y*W+x]=col;}
+            // Each rocky shore recedes toward the distant valley. Let the lake
+            // widen in the foreground and break up its edge with reflections.
+            let near=1.-slope;
+            let shore=([377.,410.,462.][n]+near.powi(2)*[39.,72.,195.][n]
+                +noise(x,44,622+n as u32)*5.+noise(x,9,324)*1.8) as usize;
+            let start=(base as usize).min(shore);
+            for y in start..shore.min(H) {px[y*W+x]=col;}
+            for y in shore..(shore+31).min(H){
+                let strength=(1.-(y-shore) as f32/31.)*(0.6+noise(x+y*6,23,36)*0.44);
+                px[y*W+x]=mix(px[y*W+x],col,strength);
+            }
             let r=random((x+n*1020) as u32);
             if r%[3,6,10][n]==0 {
                 let h=(5.+(r%[24,57,121][n]) as f32*(1.-slope)) as i32;
-                pine(&mut px,x as i32,base+3,h,col);
+                pine(&mut px,x as i32,start as i32+1,h,col);
             }
         }
     }

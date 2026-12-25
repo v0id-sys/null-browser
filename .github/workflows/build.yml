@@ -63,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: v0id-windows-0.2.1-build-${{ github.run_number }}-${{ github.run_attempt }}
+          TAG: v0id-windows-0.2.2-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           base="https://github.com/$GH_REPO/releases/download/$TAG"
           cat > notes.md <<EOF
@@ -74,4 +74,4 @@ jobs:
           ![Browser with a local test article]($base/Browsing.png)
           ![Multiple tabs]($base/Tabs.png)
           EOF
-          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.2.1 — Windows x64" --notes-file notes.md v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt dist/*.png
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.2.2 — Windows x64" --notes-file notes.md v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt dist/*.png

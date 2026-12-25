@@ -1,4 +1,4 @@
-# v0id Browser 0.2.1 · Alpine
+# v0id Browser 0.2.2 · Alpine
 
 A Windows 11 x64 browser with a Linux desktop feel. [Open Releases](https://github.com/v0id-sys/null-browser/releases) and choose the newest **v0id Browser — Windows x64** preview. Download the standalone `v0id-browser.exe` or extract `v0id-Windows-x64.zip` for the memory tool. Requires the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The test executable is unsigned.
 

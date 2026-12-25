@@ -4,6 +4,10 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class WindowProbe {
+  [StructLayout(LayoutKind.Sequential)]
+  public struct Rect {public int Left,Top,Right,Bottom;}
+  [DllImport("user32.dll")]
+  public static extern bool GetClientRect(IntPtr window,out Rect rect);
   [DllImport("user32.dll")]
   public static extern bool PrintWindow(IntPtr window,IntPtr dc,uint flags);
   [DllImport("user32.dll")]
@@ -21,7 +25,11 @@ public static class WindowProbe {
 function Save-BrowserFrame([string]$Name) {
   # Only the test browser's own client area, never the desktop.
   Start-Sleep -Milliseconds 500
-  $bmp = [System.Drawing.Bitmap]::new(1200,760,[System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+  $bounds=[WindowProbe+Rect]::new()
+  if (-not [WindowProbe]::GetClientRect($hwnd,[ref]$bounds)) {throw "No window bounds"}
+  $width=$bounds.Right
+  $height=$bounds.Bottom
+  $bmp = [System.Drawing.Bitmap]::new($width,$height,[System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
   try {
     $graphics = [System.Drawing.Graphics]::FromImage($bmp)
     $dc = $graphics.GetHdc()
@@ -29,8 +37,8 @@ function Save-BrowserFrame([string]$Name) {
       if (-not [WindowProbe]::PrintWindow($hwnd,$dc,3)) {throw "Window capture failed"}
     } finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
     $palette = @{}
-    for ($x=9;$x -lt 1200;$x+=13) {
-      for ($y=4;$y -lt 760;$y+=13) { $palette[$bmp.GetPixel($x,$y).ToArgb()]=$true }
+    for ($x=9;$x -lt $width;$x+=13) {
+      for ($y=4;$y -lt $height;$y+=13) { $palette[$bmp.GetPixel($x,$y).ToArgb()]=$true }
     }
     if ($palette.Count -lt 10) {throw "Blank window capture for $Name"}
     $bmp.Save((Join-Path $PWD "dist/$Name.png"),[System.Drawing.Imaging.ImageFormat]::Png)
@@ -49,7 +57,7 @@ try {
   }
   $hwnd=$browser.MainWindowHandle
   if ($hwnd -eq 0) {throw "No native window appeared"}
-  [void][WindowProbe]::MoveWindow($hwnd,0,0,1200,760,$true)
+  [void][WindowProbe]::MoveWindow($hwnd,0,0,1000,688,$true)
   Start-Sleep -Seconds 2
   Write-Host "Native start page"
   & ./measure-memory.ps1 -RootPid $browser.Id

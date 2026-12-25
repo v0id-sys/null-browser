@@ -1,6 +1,6 @@
 [package]
 name = "v0id-browser"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "A small native Windows 11 browser"
 publish = false
