@@ -7,7 +7,7 @@ root=pathlib.Path(tmp.name)
 user=C.windll.user32
 H=C.c_void_p
 user.FindWindowW.restype=user.FindWindowExW.restype=H
-env=dict(os.environ,LOCALAPPDATA=str(root),WEBVIEW2_USER_DATA_FOLDER=str(root/"testdata"),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=0 --remote-debugging-address=127.0.0.1")
+env=dict(os.environ,LOCALAPPDATA=str(root),WEBVIEW2_USER_DATA_FOLDER=str(root/"testdata"),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1")
 proc=subprocess.Popen([os.path.abspath(sys.argv[1])],env=env)
 app=psutil.Process(proc.pid)
 now=time.perf_counter
@@ -44,12 +44,20 @@ def evaluate(ws,expression):
         if msg.get("id")==1:return msg["result"]["result"].get("value")
 def connect():
     try:
-        file=next(root.rglob("DevToolsActivePort"))
-        port=int(file.read_text().splitlines()[0])
+        port=9222
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list",timeout=1) as res:
-            target=next(x for x in json.load(res) if x["type"]=="page" and x["url"].startswith("http"))
+            targets=json.load(res)
+            if targets and "target" not in seen:
+                print("Target types",[x["type"] for x in targets])
+                seen.add("target")
+            target=next(x for x in targets if x.get("webSocketDebuggerUrl") and x["url"].startswith("http"))
         return websocket.create_connection(target["webSocketDebuggerUrl"],timeout=3,suppress_origin=True)
-    except Exception:return None
+    except Exception as e:
+        if type(e).__name__ not in seen:
+            print("Waiting for navigation",type(e).__name__,str(e)[:120],flush=True)
+            seen.add(type(e).__name__)
+        return None
+seen=set()
 t=threading.Thread(target=sample,daemon=True);t.start()
 try:
     win=H(waitfor(lambda:user.FindWindowW("V0idNativeBrowser",None)))
@@ -76,7 +84,10 @@ try:
                     print("Video seconds/height/paused/ad/error",ascii(evaluate(ws,"""(()=>{let v=document.querySelector('video');return [v?.currentTime,v?.videoHeight,v?.paused,!!document.querySelector('.ad-showing'),document.querySelector('.ytp-error-content-wrap, .ytp-error, #error-screen')?.innerText?.slice(0,140)]})()""")),flush=True)
             else:time.sleep(4)
             ws.close()
-        except Exception as e:print("Incomplete",name,type(e).__name__,flush=True)
+        except Exception as e:
+            title=C.create_unicode_buffer(180)
+            user.GetWindowTextW(win,title,180)
+            print("Incomplete",name,type(e).__name__,str(e)[:120],ascii(title.value),flush=True)
 finally:
     done.set();t.join()
     user.PostMessageW(H(user.FindWindowW("V0idNativeBrowser",None)),16,0,0)
