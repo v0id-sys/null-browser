@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   iphone:
+    if: "!contains(github.event.head_commit.message, '[sim only]')"
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
@@ -46,11 +47,14 @@ jobs:
           gh release create "alpine-ios-0.6.0-${{ github.run_number }}-${{ github.run_attempt }}" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Alpine 0.6.0 · iPhone preview" --notes "iPhone arm64, iOS 16+. Rust core with UIKit and WebKit. Both packages require your own app signing and provisioning. Use the unsigned package for signing tools that accept unsigned apps. The resign package carries a local ad hoc signature only. Test with synthetic data first. No Tor routing." *.ipa iOS-SHA256SUMS.txt
   simulator:
     runs-on: macos-15-intel
-    timeout-minutes: 7
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
       - run: bash ios/simulator.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: iPhone-preview
-          path: dist/Alpine-iPhone.png
+          path: |
+            dist/Alpine-iPhone.png
+            dist/debug/

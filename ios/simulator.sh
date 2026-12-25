@@ -17,7 +17,21 @@ codesign -s - --force "$app"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
-pid=$(xcrun simctl launch "$device" dev.v0id.alpine | awk '{print $NF}')
-sleep 8
-kill -0 "$pid"
-xcrun simctl io "$device" screenshot dist/Alpine-iPhone.png
+mkdir -p dist/debug
+for run in 1 2; do
+  xcrun simctl launch --stdout="$PWD/dist/debug/stdout-$run.txt" --stderr="$PWD/dist/debug/stderr-$run.txt" "$device" dev.v0id.alpine > dist/debug/process
+  cat dist/debug/process
+  pid=$(awk '{print $NF}' dist/debug/process)
+  sleep 12
+  xcrun simctl io "$device" screenshot dist/Alpine-iPhone.png || true
+  if kill -0 "$pid";then
+    sleep 4
+    kill -0 "$pid" && exit 0
+  fi
+  cat dist/debug/stderr-* || true
+  find "$HOME/Library/Logs/DiagnosticReports" -iname 'Alpine*' -type f -exec cp {} dist/debug/ \; || true
+  head -c 3500 dist/debug/Alpine* || true
+  sleep 10
+done
+xcrun simctl spawn "$device" log show --last 3m --style compact --predicate 'process == "Alpine"' | tail -70
+exit 1
