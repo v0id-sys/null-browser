@@ -333,6 +333,7 @@ impl App {
                 else if let Some(i)=self.pick_saved(&self.recent,false){self.navigate(self.recent[i].site.clone());}},
             44=>{if std::process::Command::new("explorer.exe").arg("shell:Downloads").spawn().is_err(){self.prompt("Could not open Downloads.",false);}},
             45=>self.recent.clear(),
+            47=>if let Err(e)=export_marks(self.hwnd){self.prompt(&e,false);},
             46=>if let Err(e)=self.library_action(id){self.prompt(&e,false);},
             SEARCH_HOME => unsafe { SetFocus(self.search); },
             SUBMIT_HOME => self.submit_home(),

@@ -2,7 +2,7 @@
 import os,sys,subprocess,ctypes as C,time,threading,json,urllib.request,tempfile,pathlib
 import psutil,websocket
 if os.environ.get("GITHUB_ACTIONS")!="true": raise SystemExit("Requires disposable Actions VM")
-tmp=tempfile.TemporaryDirectory()
+tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 root=pathlib.Path(tmp.name)
 user=C.windll.user32
 H=C.c_void_p

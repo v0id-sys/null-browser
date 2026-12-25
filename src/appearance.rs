@@ -102,7 +102,7 @@ impl App{
         self.options(&[(31,"Use Windows theme",p.mode==0),(32,"Light",p.mode==1),(33,"Dark",p.mode==2),(0,"",false),
         (34,"Windows accent",p.accent.is_none()),(35,"Custom accent…",p.accent.is_some()),(14,"Alpine wallpaper",!p.plain),(0,"",false),
         (36,"Search with DuckDuckGo",p.engine==0),(37,"Search with Google",p.engine==1),(38,"Search with Bing",p.engine==2),(0,"",false),
-        (39,"Keep previous tab live",p.keep),(45,"Clear recent pages",false),(46,"Remove bookmark…",false),(CLEAR,"Delete saved logins…",false)])
+        (39,"Keep previous tab live",p.keep),(45,"Clear recent pages",false),(47,"Export bookmarks…",false),(46,"Remove bookmark…",false),(CLEAR,"Delete saved logins…",false)])
     }
     fn apply(&mut self,id:usize){unsafe{
         let mut p=prefs();

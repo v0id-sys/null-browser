@@ -9,6 +9,10 @@ permissions:
   actions: read
 jobs:
   measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [51703159991, 51703435048]
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -18,11 +22,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51703159991 -n v0id-Windows-x64
-          if ((Get-FileHash v0id-browser.exe).Hash -ne ((Get-Content SHA256SUMS.txt) -split ' ')[0]) {throw "Checksum mismatch"}
-          python live-test.py v0id-browser.exe
+          gh run download ${{ matrix.build }} -D bench -n v0id-Windows-x64
+          if ((Get-FileHash bench/v0id-browser.exe).Hash -ne ((Get-Content bench/SHA256SUMS.txt) -split ' ')[0]) {throw "Checksum mismatch"}
+          python live-test.py bench/v0id-browser.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-samples
+          name: memory-samples-${{ matrix.build }}
           path: memory.json

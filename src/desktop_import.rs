@@ -153,3 +153,39 @@ mod protected_tests {
         assert_eq!(super::protect(&enc,false).unwrap().as_slice(),b"synthetic fixture");
     }
 }
+
+fn bookmark_html(entries:&[Entry])->String{
+    fn escape(s:&str)->String{s.replace('&',"&amp;").replace('"',"&quot;").replace('<',"&lt;").replace('>',"&gt;")}
+    let mut html=String::from("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n<DL><p>\n");
+    for e in entries{
+        if migration::origin(&e.site).is_some(){html.push_str(&format!("    <DT><A HREF=\"{}\">{}</A>\n",escape(&e.site),escape(&e.user)));}
+    }
+    html.push_str("</DL><p>\n");html
+}
+fn export_marks(hwnd:HWND)->Result<(),String>{
+    let entries=existing(false)?;
+    if entries.is_empty(){return Err("No bookmarks to export.".into())}
+    let mut path=wide("v0id-bookmarks.html");path.resize(32768,0);
+    let filter:Vec<u16>="HTML bookmarks\0*.html\0\0".encode_utf16().collect();
+    let ext=wide("html");
+    unsafe{
+        let mut dlg:OPENFILENAMEW=std::mem::zeroed();
+        dlg.lStructSize=std::mem::size_of::<OPENFILENAMEW>() as u32;
+        dlg.hwndOwner=hwnd;dlg.lpstrFilter=filter.as_ptr();dlg.lpstrDefExt=ext.as_ptr();dlg.nFilterIndex=1;
+        dlg.lpstrFile=path.as_mut_ptr();dlg.nMaxFile=path.len() as u32;
+        dlg.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
+        if GetSaveFileNameW(&mut dlg)==0{return Ok(())}
+    }
+    let dest=PathBuf::from(OsString::from_wide(&path[..path.iter().position(|&c|c==0).unwrap_or(path.len())]));
+    if !dest.extension().is_some_and(|x|x.eq_ignore_ascii_case("html")){return Err("Choose an .html file.".into())}
+    fs::write(dest,bookmark_html(&entries)).map_err(|_|"Could not save the HTML file.".into())
+}
+#[test]
+fn bookmark_export_roundtrip(){
+    let item=Entry{site:"https://example.org/?a=1&b=2".into(),user:"<example> & 雪".into(),secret:"never-export-this".into()};
+    let html=bookmark_html(std::slice::from_ref(&item));
+    assert!(!html.contains("never-export-this"));
+    let parsed=migration::parse(html.as_bytes(),false).unwrap();
+    assert_eq!(parsed.entries[0].site,item.site);
+    assert_eq!(parsed.entries[0].user,item.user);
+}
