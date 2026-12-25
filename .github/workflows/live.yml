@@ -13,6 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         build: [51703880242]
+        fps: [0, 60, 120]
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -20,6 +21,7 @@ jobs:
       - run: python -m pip install psutil==6.1.1 imageio-ffmpeg==0.6.0
       - name: Run test on validated Windows artifact
         env:
+          TEST_FPS: ${{ matrix.fps }}
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download ${{ matrix.build }} -D bench -n v0id-Windows-x64
@@ -28,7 +30,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: memory-samples-${{ matrix.build }}
+          name: memory-samples-${{ matrix.build }}-${{ matrix.fps }}
           path: memory.json
   timings:
     if: github.event_name == 'workflow_dispatch'

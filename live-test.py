@@ -71,10 +71,20 @@ try:
                 data=waitfor(metrics,30)
                 print(name,"observed-load ms",round((now()-begin)*1000),"host/status/DOM/load/FCP ms/video seconds/height/paused/ad/error",ascii(data),flush=True)
             if name in ("YouTube","Local1080p"):
-                for j in range(6):
+                for j in range(4 if name=="Local1080p" else 6):
                     time.sleep(5)
                     if len(sys.argv)>2:print("Video seconds",ascii(metrics()),flush=True)
-                if name=="Local1080p" and (not metrics() or metrics()[0]<20):raise RuntimeError("No sustained playback")
+                    if j==0:first=metrics()
+                if name=="Local1080p":
+                    last=metrics()
+                    if not first or not last or last[0]<17 or last[5] or last[2]:raise RuntimeError("No sustained playback")
+                    dt=(last[8]-first[8])/1000
+                    if dt<=0:raise RuntimeError("No display callbacks")
+                    rate=(last[6]-first[6])/dt
+                    refresh=(last[7]-first[7])/dt
+                    goal=min(float(os.environ["SOURCE_FPS"]),refresh)
+                    print("Playback compositor FPS %.2f, display callback Hz %.2f, goal %.2f, dropped %d of %d"%(rate,refresh,goal,last[4],last[3]),flush=True)
+                    if rate<goal*.95:print("::warning::Playback below 95% of measured target")
             else:time.sleep(4)
         except Exception as e:
             if name=="Local1080p": raise
