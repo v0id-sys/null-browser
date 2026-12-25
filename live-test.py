@@ -52,7 +52,11 @@ try:
     user.MoveWindow(win,0,0,1280,800,True)
     time.sleep(2)
     edit=H(waitfor(lambda:user.FindWindowExW(win,None,"Edit",None)))
-    for i,(name,url) in enumerate([("Wikipedia","https://www.wikipedia.org/"),("Google","https://www.google.com/"),("Reddit","https://www.reddit.com/"),("YouTube","https://www.youtube.com/watch?v=aqz-KE-bpKQ")]):
+    sites=[("Wikipedia","https://www.wikipedia.org/"),("Google","https://www.google.com/"),("Reddit","https://www.reddit.com/"),("YouTube","https://www.youtube.com/watch?v=aqz-KE-bpKQ")]
+    if sys.argv[-1].startswith("http://127.0.0.1:"):
+        sites[2]=("Rust","https://rust-lang.org/")
+        sites[3]=("Local1080p",sys.argv[-1])
+    for i,(name,url) in enumerate(sites):
         if i:
             user.PostMessageW(win,0x8002,2,0)
             time.sleep(.65)
@@ -63,15 +67,17 @@ try:
         try:
             waitfor(lambda:title() not in ("","v0id Browser"),25)
             print(name,"first title ms",round((now()-begin)*1000),ascii(title()[:70]),flush=True)
-            if len(sys.argv)>2:
+            if sys.argv[-1]=="timing":
                 data=waitfor(metrics,30)
                 print(name,"observed-load ms",round((now()-begin)*1000),"host/status/DOM/load/FCP ms/video seconds/height/paused/ad/error",ascii(data),flush=True)
-            if name=="YouTube":
+            if name in ("YouTube","Local1080p"):
                 for j in range(6):
                     time.sleep(5)
-                    print("Video seconds",ascii(metrics()),flush=True)
+                    if len(sys.argv)>2:print("Video seconds",ascii(metrics()),flush=True)
+                if name=="Local1080p" and (not metrics() or metrics()[0]<20):raise RuntimeError("No sustained playback")
             else:time.sleep(4)
         except Exception as e:
+            if name=="Local1080p": raise
             buf=C.create_unicode_buffer(180)
             user.GetWindowTextW(win,buf,180)
             print("Incomplete",name,type(e).__name__,str(e)[:120],ascii(buf.value),flush=True)

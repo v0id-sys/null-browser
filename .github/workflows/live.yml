@@ -2,7 +2,7 @@ name: Windows live measurements
 on:
   push:
     branches: [windows-rust]
-    paths: [live-test.py, .github/workflows/live.yml]
+    paths: [video-test.py, live-test.py, .github/workflows/live.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,20 +17,21 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: python -m pip install psutil==6.1.1
+      - run: python -m pip install psutil==6.1.1 imageio-ffmpeg==0.6.0
       - name: Run test on validated Windows artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download ${{ matrix.build }} -D bench -n v0id-Windows-x64
           if ((Get-FileHash bench/v0id-browser.exe).Hash -ne ((Get-Content bench/SHA256SUMS.txt) -split ' ')[0]) {throw "Checksum mismatch"}
-          python live-test.py bench/v0id-browser.exe
+          python video-test.py bench/v0id-browser.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: memory-samples-${{ matrix.build }}
           path: memory.json
   timings:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
