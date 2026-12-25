@@ -298,6 +298,7 @@ impl App {
             SEARCH_HOME => unsafe { SetFocus(self.search); },
             SUBMIT_HOME => self.submit_home(),
             MENU => self.open_menu(),
+            IMPORT_CSV|IMPORT_LINKS|SAVED|FILL|CLEAR|ADD_MARK=>{if let Err(e)=self.library_action(id){self.prompt(&e,false);}},
             n if (SWITCH..SWITCH+MAX_TABS).contains(&n)=>self.select(n-SWITCH),
             n if (REMOVE..REMOVE+MAX_TABS).contains(&n)=>self.close(n-REMOVE),
             n if (SITE..SITE+LINKS.len()).contains(&n)=>self.navigate(LINKS[n-SITE].1.to_owned()),
@@ -307,6 +308,7 @@ impl App {
     }
 }
 include!("native_ui.rs");
+include!("desktop_import.rs");
 
 unsafe fn fill(dc: HDC, r: RECT, color: u32) {
     let b=CreateSolidBrush(color); FillRect(dc,&r,b); DeleteObject(b);

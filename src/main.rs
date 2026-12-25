@@ -1,6 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-mod model;
-mod alpine;
+use alpine_core::model;
+use alpine_core::alpine;
 #[cfg(windows)]
 mod native;
 

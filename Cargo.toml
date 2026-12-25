@@ -1,17 +1,27 @@
 [package]
 name = "v0id-browser"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2021"
 description = "A small native Windows 11 browser"
 publish = false
 
 [dependencies]
 url = "2.5"
+csv = "1.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+scraper = { version = "0.24", default-features = false }
+zeroize = "1"
+
+[lib]
+name = "alpine_core"
+crate-type = ["rlib","staticlib"]
 
 [target.'cfg(windows)'.dependencies]
 wry = "=0.58.2"
+tempfile = "3"
 raw-window-handle = "0.6"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Com", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_HiDpi", "Win32_Graphics_Dwm","Win32_Security_Cryptography","Win32_UI_Controls_Dialogs"] }
 
 [profile.release]
 opt-level = 3

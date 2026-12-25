@@ -95,6 +95,8 @@ impl App {
             if menu.is_null(){return;}
             for (cmd,title) in [(2,"New tab\tCtrl+T"),(3,"Close tab\tCtrl+W"),(6,"Next tab\tCtrl+Tab"),
                 (0,""),(1,"Address bar\tCtrl+L"),(4,"Reload\tCtrl+R"),(9,"Start page\tAlt+Home"),
+                (0,""),(ADD_MARK,"Bookmark this page"),(SAVED,"Bookmarks…"),(FILL,"Fill saved login…"),
+                (0,""),(IMPORT_CSV,"Import passwords (CSV)…"),(IMPORT_LINKS,"Import bookmarks…"),(CLEAR,"Delete saved logins…"),
                 (0,""),(ALPINE,"Alpine wallpaper"),(0,""),(CLOSE,"Quit\tAlt+F4")] {
                 let flags=if cmd==0 {MF_SEPARATOR}else if cmd==ALPINE && self.landscape {MF_CHECKED}else{MF_STRING};
                 AppendMenuW(menu,flags,cmd,wide(title).as_ptr());
