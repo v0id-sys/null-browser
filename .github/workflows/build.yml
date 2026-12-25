@@ -25,6 +25,9 @@ jobs:
           Copy-Item README.md, measure-memory.ps1 dist/
           $hash = (Get-FileHash dist/v0id-browser.exe -Algorithm SHA256).Hash
           "$hash  v0id-browser.exe" | Set-Content dist/SHA256SUMS.txt
+      - name: Launch browser, test local navigation and sample memory
+        shell: pwsh
+        run: ./smoke.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: v0id-Windows-x64
@@ -55,6 +58,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: v0id-windows-0.1.0-build-${{ github.run_number }}-${{ github.run_attempt }}
+          TAG: v0id-windows-0.2.0-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
-          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.1.0 — Windows x64" --notes "Windows 11 native Rust browser preview. Download the ZIP and run v0id-browser.exe, or download the standalone executable. No Tor or iOS components. Unsigned; WebView2 Runtime required. Windows compile and unit tests passed; GUI/runtime and 150–200 MB memory target still require physical-device testing." v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.2.0 — Windows x64" --notes "Alpine desktop preview for Windows 11 x64. Compact native header, mint accents, local pixel-art landscape, quick links and keyboard navigation. The app uses Rust and Win32 with WebView2 for websites. Only one tab is live at a time. Switching reloads the page and can lose form state. Unsigned preview. Memory varies by site." v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt

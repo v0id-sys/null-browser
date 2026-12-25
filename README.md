@@ -1,35 +1,32 @@
-# v0id Browser — Windows Rust preview
+# v0id Browser 0.2.0 · Alpine
 
-Direct-browsing desktop port inspired by the existing NULL Windows design. This branch is a separate Windows-only application; the original Tor and iOS code remains on main.
+A Windows 11 x64 browser with a Linux desktop feel. [Open Releases](https://github.com/v0id-sys/null-browser/releases) and choose the newest **v0id Browser — Windows x64** preview. Download the standalone `v0id-browser.exe` or extract `v0id-Windows-x64.zip` for the memory tool. Requires the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The test executable is unsigned.
 
-## Download
+## Start browsing
 
-Go to **[GitHub Releases](https://github.com/v0id-sys/null-browser/releases)** and select the newest **v0id Browser — Windows x64** preview. Download `v0id-Windows-x64.zip`, extract it and launch `v0id-browser.exe`. You can also download the standalone executable from the release. Windows 11 normally includes the Microsoft Edge WebView2 Runtime; if it is missing, install the Evergreen Runtime from Microsoft.
+Type a URL or DuckDuckGo query into either search field. Click the mountain/picture control at bottom right or use the menu to switch between the landscape and a solid dark background for this session. The shortcuts open only when clicked. Drag empty space in the tab strip to move the window. Double-click it to maximise or restore.
 
-This is an unsigned testing build, not an installer. No Rust, .NET or Node installation is necessary.
+| Action | Key |
+| --- | --- |
+| Focus the address bar | Ctrl+L |
+| Select all text in a native field | Ctrl+A |
+| Open a tab | Ctrl+T |
+| Close a tab | Ctrl+W or middle click |
+| Next tab | Ctrl+Tab |
+| Back or forward | Alt+Left or Alt+Right |
+| Start page | Alt+Home |
+| Reload | Ctrl+R or F5 |
 
-## Features
+Some key combinations are handled by the web engine while a page has focus. The toolbar remains available.
 
-- Compact dark/red native Windows chrome and native new-tab screen.
-- HTTP / HTTPS, address bar with DuckDuckGo search, ordinary JavaScript-enabled sites.
-- Back, forward, reload, home, eight logical tabs, link popups redirected to tabs.
-- Keyboard: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+R, Ctrl+Tab, Alt+Left / Right when the native shortcut is received.
-- Persistent WebView2 profile in `%LOCALAPPDATA%\v0id\Browser\WebView2`.
+## Footprint and limitations
 
-## Performance design
+The shell, input and static wallpaper run in Rust with native Win32 controls and GDI. No web engine on an initial blank tab, remote wallpaper requests, animation loops or background service. The original pixel landscape uses 864 × 480 × 4 bytes while displayed. The image buffer is dropped when browsing. The one active WebView2 instance hosts the web page. Inactive tabs remember their URL and title. Up to eight tabs are supported. Switching away can discard unsaved input, playback and back/forward history. A page can use more than the 150–200 MB goal. There is no hard RAM limit.
 
-The browser shell is Rust and Win32/GDI; there is no Electron, WPF, HTML-based chrome, Tor, background service or polling loop. A blank new tab allocates no web engine. Only the foreground tab has a live renderer; switching tabs unloads the old view and restores its last URL. This saves memory at the cost of reloading tabs and potentially losing in-page state, media playback and native back/forward history on a switch. Native input is independent of page JavaScript. Browser engine rendering and hardware acceleration are provided by WebView2.
+With one browser instance open, run `./measure-memory.ps1` in PowerShell from the extracted ZIP directory. Compare the start page with a loaded page. The script sums working sets (shared pages can be double counted) and private committed bytes (which may not all be resident) in MiB across the current process tree. External WebView2 processes and GPU allocations may not be attributed. GitHub Actions checks startup, loads a minimal local HTML page and samples both states before publication.
 
-The 150–200 MB goal is not an enforced ceiling: WebView2 is multiprocess and page complexity dominates memory. Use the supplied `measure-memory.ps1` to sample the shell and its child processes, including WebView2, after opening a blank tab and again on a lightweight page. Restart between measurements if other browser instances are running. Task Manager working sets can count shared pages more than once, so also record summed private memory. The measurement is a process-tree estimate, not exact attribution of every system WebView2 process.
+The Windows preview uses normal system networking and a WebView2 profile at `%LOCALAPPDATA%\\v0id\\Browser\\WebView2`. It has no Tor routing. Cookies and site data can persist. There is no dedicated history, bookmarks or extensions UI yet. This is an early preview for testing.
 
-This preview does not yet include a full downloads UI, extensions management, bookmarks, session restore or a persistent browsing-history UI. It is not designed for anonymity. Website traffic uses the system network directly, and sites can observe your ordinary network address. No custom proxy is configured. Do not use this preview for sensitive browsing until it has been tested and reviewed.
+## Development
 
-## Build locally
-
-On Windows with Rust stable and the MSVC build tools installed:
-
-```powershell
-cargo test
-cargo build --release
-.\target\release\v0id-browser.exe
-```
+Use Rust stable with Visual Studio C++ Build Tools and the Windows SDK. Run `cargo test`, then `cargo build --release`. GitHub Actions publishes successful builds on the windows-rust branch as Windows previews. The original NULL project is preserved on main.

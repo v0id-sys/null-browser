@@ -11,15 +11,14 @@ use wry::{dpi::{PhysicalPosition, PhysicalSize}, NewWindowResponse, PageLoadEven
 
 const EVENTS: u32 = WM_APP + 1;
 const CTRL: u32 = WM_APP + 2;
-const TOP: i32 = 94;
-const BG: u32 = rgb(8, 10, 15);
-const BAR: u32 = rgb(16, 18, 25);
-const SURFACE: u32 = rgb(26, 29, 39);
-const ACTIVE: u32 = rgb(42, 32, 42);
-const LINE: u32 = rgb(45, 49, 61);
-const WHITE: u32 = rgb(238, 240, 245);
-const MUTED: u32 = rgb(153, 161, 178);
-const RED: u32 = rgb(255, 72, 94);
+const TOP:i32=91;
+const BG:u32=rgb(15,18,26);
+const BAR:u32=rgb(23,27,36);
+const SURFACE:u32=rgb(32,38,49);
+const ACTIVE:u32=rgb(44,53,65);
+const LINE:u32=rgb(54,65,81);
+const WHITE:u32=rgb(238,242,248);
+const MUTED:u32=rgb(160,174,193);
 const fn rgb(r: u32, g: u32, b: u32) -> u32 { r | g << 8 | b << 16 }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().map(|u| if u == 0 { 0xfffd } else { u }).chain(Some(0)).collect() }
 fn rect(l: i32, t: i32, r: i32, b: i32) -> RECT { RECT { left: l, top: t, right: r, bottom: b } }
@@ -46,6 +45,12 @@ fn notify(hwnd: isize, event: Notice) {
 struct App {
     hwnd: HWND,
     address: HWND,
+    search: HWND,
+    symbols: HFONT,
+    small: HFONT,
+    hover: usize,
+    landscape: bool,
+    sky: Vec<u32>,
     host: HWND,
     edit_brush: HBRUSH,
     normal: HFONT,
@@ -68,7 +73,7 @@ impl Drop for App {
         self.view.take();
         unsafe {
             DeleteObject(self.edit_brush);
-            for font in [self.normal, self.bold, self.logo, self.hero] { DeleteObject(font); }
+            for font in [self.normal, self.bold, self.logo, self.hero,self.small,self.symbols] { DeleteObject(font); }
         }
     }
 }
@@ -85,28 +90,44 @@ impl App {
         let address = CreateWindowExW(0, wide("EDIT").as_ptr(), wide("").as_ptr(),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL as u32,
             0, 0, 1, 1, hwnd, null_mut(), hinst, null());
+        let search=CreateWindowExW(0,wide("EDIT").as_ptr(),wide("").as_ptr(),
+            WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL as u32,
+            0,0,1,1,hwnd,null_mut(),hinst,null());
         let host = CreateWindowExW(0, wide("STATIC").as_ptr(), null(),
             WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
             0, 0, 1, 1, hwnd, null_mut(), hinst, null());
-        if address.is_null() || host.is_null() { return Err("Could not create native controls.".into()); }
+        if address.is_null() || search.is_null() || host.is_null() { return Err("Could not create native controls.".into()); }
         let font = |size: i32, weight: i32| CreateFontW(
             -((size as f64 * scale).round() as i32), 0, 0, 0, weight, 0, 0, 0,
             1, 0, 0, 5, 0, wide("Segoe UI").as_ptr());
         let normal = font(15, 400);
+        let icon_font=|size:f64|CreateFontW(-(size*scale).round() as i32,0,0,0,400,0,0,0,1,0,0,5,0,wide("Segoe Fluent Icons").as_ptr());
+        SendMessageW(search,WM_SETFONT,normal as usize,1);
+        SendMessageW(search,0x1501,1,wide("Search DuckDuckGo or enter a URL").as_ptr() as isize);
+        for edit in [address,search] {SendMessageW(edit,0x00c5,8192,0);}
         SendMessageW(address, WM_SETFONT, normal as usize, 1);
         SendMessageW(address, 0x1501, 1, wide("Search or enter a website").as_ptr() as isize);
         let data = profile();
         std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-        Ok(Self { hwnd, address, host, edit_brush: CreateSolidBrush(SURFACE),
-            normal, bold: font(14, 600), logo: font(21, 800), hero: font(64, 800), scale,
+        Ok(Self { hwnd, address, search, symbols:icon_font(16.),small:icon_font(11.),
+            hover:0,landscape:true,sky:crate::alpine::render(),host, edit_brush: CreateSolidBrush(SURFACE),
+            normal, bold: font(13, 600), logo: font(28, 700), hero: font(69, 700), scale,
             context: WebContext::new(Some(data)), tabs: Tabs::new(), view: None, generation: 0,
             loading: false, status: String::new(), width: 0, height: 0 })
+    }
+    unsafe fn rebuild_fonts(&mut self) {
+        let old=[self.normal,self.bold,self.logo,self.hero,self.symbols,self.small];
+        let font=|size:i32,weight:i32,name:&str|CreateFontW(-self.px(size),0,0,0,weight,0,0,0,1,0,0,5,0,wide(name).as_ptr());
+        let fonts=[font(15,400,"Segoe UI"),font(13,600,"Segoe UI"),font(28,700,"Segoe UI"),font(69,700,"Segoe UI"),font(16,400,"Segoe Fluent Icons"),font(11,400,"Segoe Fluent Icons")];
+        [self.normal,self.bold,self.logo,self.hero,self.symbols,self.small]=fonts;
+        for edit in [self.address,self.search]{SendMessageW(edit,WM_SETFONT,self.normal as usize,1);}
+        for f in old{DeleteObject(f);}
     }
     fn px(&self, n: i32) -> i32 { (n as f64 * self.scale).round() as i32 }
     fn logical(&self, n: i32) -> i32 { (n as f64 / self.scale).round() as i32 }
     fn logical_width(&self) -> i32 { self.logical(self.width) }
     fn tab_width(&self) -> i32 {
-        ((self.logical_width() - 125) / self.tabs.items.len() as i32).clamp(50, 182)
+        ((self.logical_width() - 212) / self.tabs.items.len() as i32).clamp(48, 210)
     }
     fn bounds(&self) -> Rect {
         Rect { position: PhysicalPosition::new(0, 0).into(),
@@ -117,7 +138,8 @@ impl App {
             let mut r = rect(0,0,0,0); GetClientRect(self.hwnd, &mut r);
             self.width = r.right; self.height = r.bottom;
             let p = |n| self.px(n);
-            MoveWindow(self.address, p(178), p(61), (self.width - p(239)).max(1), p(23), 1);
+            MoveWindow(self.address,p(198),p(57),(self.width-p(289)).max(1),p(21),1);
+            self.search_layout();
             MoveWindow(self.host, 0, p(TOP), self.width, (self.height - p(TOP)).max(1), 1);
         }
         if let Some(v) = &self.view { let _ = v.set_bounds(self.bounds()); }
@@ -125,11 +147,11 @@ impl App {
     }
     fn redraw(&self) { unsafe { InvalidateRect(self.hwnd, null(), 0); } }
     fn set_address(&self, s: &str) { unsafe { SetWindowTextW(self.address, wide(s).as_ptr()); } }
-    fn address_text(&self) -> String {
+    fn edit_text(&self, edit:HWND) -> String {
         unsafe {
-            let len = GetWindowTextLengthW(self.address).max(0);
+            let len = GetWindowTextLengthW(edit).max(0);
             let mut buf = vec![0u16; (len + 1) as usize];
-            let n = GetWindowTextW(self.address, buf.as_mut_ptr(), len + 1).max(0);
+            let n = GetWindowTextW(edit, buf.as_mut_ptr(), len + 1).max(0);
             String::from_utf16_lossy(&buf[..n as usize])
         }
     }
@@ -149,13 +171,19 @@ impl App {
     }
     fn restore(&mut self) {
         self.status.clear();
+        unsafe {SetWindowTextW(self.hwnd,wide("v0id Browser").as_ptr());}
         let url = self.tabs.current().url.clone();
         self.set_address(&url);
-        if url.is_empty() { self.focus_address(); self.redraw(); } else { self.navigate(url); }
+        if url.is_empty() {
+            self.sync_wallpaper();
+            self.search_layout();
+            unsafe {SetWindowTextW(self.search,wide("").as_ptr());SetFocus(self.search);}
+            self.redraw();
+        } else { self.navigate(url); }
     }
     fn new_tab(&mut self) {
         if self.tabs.items.len() == MAX_TABS {
-            self.status = "8-tab limit — close a tab to open another.".into();
+            unsafe {MessageBoxW(self.hwnd,wide("Close a tab before opening another. This preview allows eight tabs.").as_ptr(),wide("v0id Browser").as_ptr(),MB_OK|MB_ICONINFORMATION);}
             self.redraw(); return;
         }
         self.save_url(); self.unload(); self.tabs.add(); self.restore();
@@ -176,7 +204,7 @@ impl App {
         self.restore();
     }
     fn submit(&mut self) {
-        if let Some(url) = resolve(&self.address_text()) { self.navigate(url); }
+        if let Some(url) = resolve(&self.edit_text(self.address)) { self.navigate(url); }
     }
     fn navigate(&mut self, url: String) {
         if !web_url(&url) { return; }
@@ -217,12 +245,14 @@ impl App {
         match result {
             Ok(v) => {
                 self.view = Some(v);
+                self.sync_wallpaper();
+                self.search_layout();
                 self.status.clear();
                 unsafe { ShowWindow(self.host, SW_SHOW); }
                 self.layout();
                 if let Some(v) = &self.view { let _ = v.focus(); }
             }
-            Err(e) => { self.loading = false; self.status = format!("WebView2 failed: {e}. Install the Windows WebView2 Runtime."); }
+            Err(e) => { self.sync_wallpaper(); self.search_layout(); self.loading = false; self.status = format!("WebView2 failed: {e}. Install the Windows WebView2 Runtime."); }
         }
         unsafe { PostMessageW(self.hwnd, EVENTS, 0, 0); }
         self.redraw();
@@ -242,8 +272,10 @@ impl App {
                 self.tabs.current_mut().url = u.clone();
                 unsafe { if GetFocus() != self.address { self.set_address(&u); } }
             }
-            Notice::Title(_, t) => { if !t.trim().is_empty() { self.tabs.current_mut().title = t; } }
-            Notice::Popup(_, u) => { self.new_tab(); self.navigate(u); }
+            Notice::Title(_, t) => { if !t.trim().is_empty() { let cleaned:String=t.chars().filter(|c|!c.is_control()).take(160).collect();
+                unsafe {SetWindowTextW(self.hwnd,wide(&format!("{} — v0id Browser",cleaned)).as_ptr());}
+                self.tabs.current_mut().title=cleaned; } }
+            Notice::Popup(_, u) => { if self.tabs.items.len()<MAX_TABS { self.new_tab(); self.navigate(u); } }
         }
         self.redraw();
     }
@@ -256,71 +288,22 @@ impl App {
             7 => { if let Some(v) = &self.view { let _ = v.go_back(); } },
             8 => { if let Some(v) = &self.view { let _ = v.go_forward(); } },
             9 => self.home(),
+            MINIMIZE => unsafe { PostMessageW(self.hwnd,WM_SYSCOMMAND,SC_MINIMIZE as usize,0); },
+            MAXIMIZE => unsafe { PostMessageW(self.hwnd,WM_SYSCOMMAND,if IsZoomed(self.hwnd)!=0 {SC_RESTORE} else {SC_MAXIMIZE} as usize,0); },
+            CLOSE => unsafe { PostMessageW(self.hwnd,WM_CLOSE,0,0); },
+            WALL | ALPINE => {self.landscape=!self.landscape; self.sync_wallpaper();},
+            SEARCH_HOME => unsafe { SetFocus(self.search); },
+            SUBMIT_HOME => self.submit_home(),
+            MENU => self.open_menu(),
+            n if (SWITCH..SWITCH+MAX_TABS).contains(&n)=>self.select(n-SWITCH),
+            n if (REMOVE..REMOVE+MAX_TABS).contains(&n)=>self.close(n-REMOVE),
+            n if (SITE..SITE+LINKS.len()).contains(&n)=>self.navigate(LINKS[n-SITE].1.to_owned()),
             _ => (),
         }
         self.redraw();
     }
-    fn click(&mut self, x: i32, y: i32) {
-        let x = self.logical(x); let y = self.logical(y);
-        if (7..45).contains(&y) && x >= 91 {
-            let offset = x - 91;
-            let width = self.tab_width();
-            let idx = (offset / width) as usize;
-            if idx < self.tabs.items.len() {
-                if offset % width >= width - 25 { self.close(idx); } else { self.select(idx); }
-            } else if offset < width * self.tabs.items.len() as i32 + 34 { self.new_tab(); }
-        } else if (49..90).contains(&y) {
-            if (9..43).contains(&x) { self.command(7); }
-            else if (45..79).contains(&x) { self.command(8); }
-            else if (81..115).contains(&x) { self.command(4); }
-            else if (117..151).contains(&x) { self.home(); }
-            else if x >= self.logical_width()-51 { self.submit(); }
-            else if x > 153 { self.focus_address(); }
-        } else if self.view.is_none() && y > TOP { self.focus_address(); }
-    }
-    unsafe fn paint(&self, dc: HDC) {
-        let p = |n| self.px(n);
-        let area = |l,t,r,b| rect(p(l),p(t),p(r),p(b));
-        let w = self.logical_width(); let h = self.logical(self.height);
-        fill(dc, rect(0,0,self.width,self.height), BG);
-        fill(dc, area(0,0,w,TOP), BAR);
-        fill(dc, area(0,TOP-1,w,TOP), LINE);
-        label(dc, self.logo, "v0id", area(15,7,80,45), WHITE, DT_LEFT);
-        fill(dc, area(72,33,77,38), RED);
-        let tw = self.tab_width();
-        for (i,t) in self.tabs.items.iter().enumerate() {
-            let left = 91 + tw * i as i32;
-            let active = i == self.tabs.active;
-            round(dc, area(left,7,left+tw-3,44), if active { ACTIVE } else { SURFACE }, p(10));
-            if active { fill(dc, area(left+7,41,left+tw-10,44), RED); }
-            label(dc,self.normal,&t.title,area(left+10,8,left+tw-27,41),if active {WHITE}else{MUTED},DT_LEFT);
-            label(dc,self.bold,"×",area(left+tw-25,8,left+tw-4,41),MUTED,DT_CENTER);
-        }
-        let plus = 91 + tw * self.tabs.items.len() as i32;
-        label(dc,self.logo,"+",area(plus,7,plus+32,44),WHITE,DT_CENTER);
-        for (i,symbol) in ["‹","›","↻","⌂"].iter().enumerate() {
-            let x=9+i as i32*36;
-            round(dc,area(x,53,x+34,87),SURFACE,p(9));
-            label(dc,self.logo,symbol,area(x,53,x+34,87),WHITE,DT_CENTER);
-        }
-        round(dc,area(158,52,w-9,89),LINE,p(12));
-        round(dc,area(159,53,w-10,88),SURFACE,p(11));
-        let scheme = if self.tabs.current().url.starts_with("https://") { RED } else { MUTED };
-        fill(dc,area(166,67,171,74),scheme);
-        round(dc,area(w-51,56,w-14,85),ACTIVE,p(8));
-        label(dc,self.bold,"Go",area(w-51,56,w-14,85),RED,DT_CENTER);
-        if self.loading { fill(dc,area(0,TOP-3,w,TOP),RED); }
-        if self.view.is_none() {
-            let cy = TOP + (h-TOP)/2;
-            label(dc,self.hero,"v0id.",area(0,cy-112,w,cy-25),RED,DT_CENTER);
-            label(dc,self.bold,"Search or enter a website",area(0,cy-14,w,cy+17),WHITE,DT_CENTER);
-            label(dc,self.normal,"Ctrl+L to search  •  Ctrl+T for a new tab",area(0,cy+23,w,cy+49),MUTED,DT_CENTER);
-            if !self.status.is_empty() { label(dc,self.normal,&self.status,area(16,cy+61,w-16,cy+99),RED,DT_CENTER); }
-        } else if !self.status.is_empty() {
-            label(dc,self.normal,&self.status,area(92,7,w-10,45),RED,DT_CENTER);
-        }
-    }
 }
+include!("native_ui.rs");
 
 unsafe fn fill(dc: HDC, r: RECT, color: u32) {
     let b=CreateSolidBrush(color); FillRect(dc,&r,b); DeleteObject(b);
@@ -342,6 +325,43 @@ unsafe fn label(dc:HDC,font:HFONT,s:&str,mut r:RECT,color:u32,align:u32) {
 }
 
 unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT {
+    if msg==WM_NCCALCSIZE && w!=0 {
+        if IsZoomed(hwnd)!=0 {
+            let mut mi:MONITORINFO=std::mem::zeroed();
+            mi.cbSize=std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST),&mut mi)!=0 {
+                (*(l as *mut NCCALCSIZE_PARAMS)).rgrc[0]=mi.rcWork;
+            }
+        }
+        return 0;
+    }
+    if msg==WM_NCHITTEST {
+        let mut pos=POINT{x:l as i16 as i32,y:(l>>16) as i16 as i32};
+        ScreenToClient(hwnd,&mut pos);
+        let ht=APP.with(|cell|{
+            let Ok(app)=cell.try_borrow() else{return HTCLIENT;};
+            let Some(a)=app.as_ref() else{return HTCLIENT;};
+            let x=a.logical(pos.x);let y=a.logical(pos.y);let width=a.logical_width();
+            let bot=y>=a.logical(a.height)-5;
+            if IsZoomed(hwnd)==0 {
+                if x<5{return if y<7 {HTTOPLEFT}else if bot {HTBOTTOMLEFT}else{HTLEFT};}
+                if x>=width-5{return if y<7 {HTTOPRIGHT}else if bot {HTBOTTOMRIGHT}else{HTRIGHT};}
+                if y<5{return HTTOP;}
+                if bot{return HTBOTTOM;}
+            }
+            if y<43 && a.hit(x,y)==0 {HTCAPTION} else {HTCLIENT}
+        });
+        return ht as isize;
+    }
+    if msg==WM_DPICHANGED {
+        let r=*(l as *const RECT);
+        APP.with(|cell|{if let Ok(mut state)=cell.try_borrow_mut(){if let Some(a)=state.as_mut(){
+            a.scale=(w as u16 as f64/96.).max(1.);
+            a.rebuild_fonts();
+        }}});
+        SetWindowPos(hwnd,null_mut(),r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
+        return 0;
+    }
     if msg==WM_DESTROY {
         APP.with(|cell| { if let Ok(mut a)=cell.try_borrow_mut() { a.take(); } });
         PostQuitMessage(0); return 0;
@@ -353,17 +373,36 @@ unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT 
         mm.ptMinTrackSize.x=650*dpi/96; mm.ptMinTrackSize.y=470*dpi/96;
         return 0;
     }
+    if msg==WM_CTLCOLOREDIT {
+        let brush=APP.with(|cell|cell.try_borrow().ok().and_then(|s|s.as_ref().map(|a|a.edit_brush)));
+        let dc=w as HDC; SetTextColor(dc,WHITE); SetBkColor(dc,SURFACE);
+        if let Some(b)=brush {return b as LRESULT;}
+        SetDCBrushColor(dc,SURFACE);return GetStockObject(DC_BRUSH) as LRESULT;
+    }
     if msg==WM_PAINT {
         let mut ps:PAINTSTRUCT=std::mem::zeroed();
         let dc=BeginPaint(hwnd,&mut ps);
-        APP.with(|cell| { if let Ok(a)=cell.try_borrow() { if let Some(a)=a.as_ref(){a.paint(dc);} } });
+        APP.with(|cell| { if let Ok(a)=cell.try_borrow() { if let Some(a)=a.as_ref(){a.paint(dc,ps.rcPaint);} } });
         EndPaint(hwnd,&ps); return 0;
     }
     let handled = APP.with(|cell| {
         let Ok(mut a)=cell.try_borrow_mut() else {return None};
         let a=a.as_mut()?;
         match msg {
-            WM_SIZE => { a.layout(); Some(0) }
+            WM_SIZE => { if w!=SIZE_MINIMIZED as usize{a.layout();} Some(0) }
+            WM_MOUSEMOVE=>{
+                let mut track=TRACKMOUSEEVENT{cbSize:std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags:TME_LEAVE,hwndTrack:hwnd,dwHoverTime:0};
+                TrackMouseEvent(&mut track);
+                a.hover_at(l as i16 as i32,(l>>16) as i16 as i32);Some(0)
+            }
+            0x02a3=>{if a.hover!=0{a.hover=0;a.redraw();} Some(0)}
+            WM_COMMAND=>{if (w>>16)==0x100 || (w>>16)==0x200 {a.redraw();}Some(0)}
+            WM_MBUTTONDOWN=>{
+                let key=a.hit(a.logical(l as i16 as i32),a.logical((l>>16) as i16 as i32));
+                if (SWITCH..SWITCH+MAX_TABS).contains(&key){a.close(key-SWITCH);}
+                Some(0)
+            }
             WM_LBUTTONDOWN => {
                 a.click((l as u16 as i16) as i32, ((l>>16) as u16 as i16) as i32); Some(0)
             }
@@ -383,11 +422,14 @@ unsafe fn shortcut(hwnd: HWND,msg: &MSG) -> bool {
     if msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN {return false;}
     let ctrl=GetKeyState(VK_CONTROL as i32)<0;
     let alt=GetKeyState(VK_MENU as i32)<0;
+    let edit=APP.with(|c|c.try_borrow().ok().and_then(|a|a.as_ref().map(|a|if a.address==msg.hwnd {5}else if a.search==msg.hwnd {SUBMIT_HOME}else{0})).unwrap_or(0));
+    if edit!=0 && ctrl && msg.wParam==0x41 {SendMessageW(msg.hwnd,0x00b1,0,-1);return true;}
     let id=match (ctrl,alt,msg.wParam as u32) {
         (true,false,0x4C)=>1, (true,false,0x54)=>2, (true,false,0x57)=>3,
         (true,false,0x52)=>4, (true,false,9)=>6, (false,true,0x25)=>7, (false,true,0x27)=>8,
         (false,false,0x74)=>4,
-        (false,false,13) if APP.with(|c| c.try_borrow().ok().and_then(|a|a.as_ref().map(|a|a.address==msg.hwnd)).unwrap_or(false))=>5,
+        (false,true,0x24)=>9,
+        (false,false,13) if edit!=0=>edit,
         _=>0,
     };
     if id==0 {false} else {PostMessageW(hwnd,CTRL,id,0);true}
@@ -415,8 +457,9 @@ pub fn run() {
             Err(e)=>{MessageBoxW(hwnd,wide(&e).as_ptr(),wide("v0id Browser").as_ptr(),MB_OK|MB_ICONERROR);DestroyWindow(hwnd);CoUninitialize();return;}
         }
         APP.with(|a|{let mut a=a.borrow_mut();if let Some(a)=a.as_mut(){a.layout();}});
+        SetWindowPos(hwnd,null_mut(),0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);
         ShowWindow(hwnd,SW_SHOW); UpdateWindow(hwnd);
-        APP.with(|a|{if let Some(a)=a.borrow().as_ref(){a.focus_address();}});
+        APP.with(|a|{if let Some(a)=a.borrow().as_ref(){SetFocus(a.search);}});
         let mut msg:MSG=std::mem::zeroed();
         while GetMessageW(&mut msg,null_mut(),0,0)>0 {
             if !shortcut(hwnd,&msg) {TranslateMessage(&msg);DispatchMessageW(&msg);}
