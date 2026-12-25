@@ -1,13 +1,13 @@
 """Disposable Windows Actions runner only. Drive a clean test profile and sample its process tree."""
 import os,sys,subprocess,ctypes as C,time,threading,json,urllib.request,tempfile,pathlib
-import psutil,websocket
+import psutil
 if os.environ.get("GITHUB_ACTIONS")!="true": raise SystemExit("Requires disposable Actions VM")
 tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 root=pathlib.Path(tmp.name)
 user=C.windll.user32
 H=C.c_void_p
 user.FindWindowW.restype=user.FindWindowExW.restype=H
-env=dict(os.environ,LOCALAPPDATA=str(root),WEBVIEW2_USER_DATA_FOLDER=str(root/"testdata"),WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1")
+env=dict(os.environ,LOCALAPPDATA=str(root),WEBVIEW2_USER_DATA_FOLDER=str(root/"testdata"))
 proc=subprocess.Popen([os.path.abspath(sys.argv[1])],env=env)
 app=psutil.Process(proc.pid)
 now=time.perf_counter
@@ -37,27 +37,14 @@ def waitfor(fn,timeout=12):
         if v:return v
         time.sleep(.05)
     raise TimeoutError(phase)
-def evaluate(ws,expression):
-    ws.send(json.dumps(dict(id=1,method="Runtime.evaluate",params=dict(expression=expression,returnByValue=True))))
-    while True:
-        msg=json.loads(ws.recv())
-        if msg.get("id")==1:return msg["result"]["result"].get("value")
-def connect():
-    try:
-        port=9222
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list",timeout=1) as res:
-            targets=json.load(res)
-            if targets and "target" not in seen:
-                print("Target types",[x["type"] for x in targets])
-                seen.add("target")
-            target=next(x for x in targets if x.get("webSocketDebuggerUrl") and x["url"].startswith("http"))
-        return websocket.create_connection(target["webSocketDebuggerUrl"],timeout=3,suppress_origin=True)
-    except Exception as e:
-        if type(e).__name__ not in seen:
-            print("Waiting for navigation",type(e).__name__,str(e)[:120],flush=True)
-            seen.add(type(e).__name__)
-        return None
-seen=set()
+def title():
+    buf=C.create_unicode_buffer(300)
+    user.GetWindowTextW(win,buf,300)
+    return buf.value.split(" — v0id Browser")[0]
+def metrics():
+    v=title()
+    if v.startswith("TEST["):
+        return json.loads(v[4:])
 t=threading.Thread(target=sample,daemon=True);t.start()
 try:
     win=H(waitfor(lambda:user.FindWindowW("V0idNativeBrowser",None)))
@@ -74,20 +61,20 @@ try:
         begin=now()
         user.PostMessageW(edit,256,13,0)
         try:
-            ws=waitfor(connect,16)
-            data=waitfor(lambda:evaluate(ws,"""(()=>{let n=performance.getEntriesByType('navigation')[0];return n?.loadEventEnd?[location.hostname,document.title.slice(0,80),n.responseStatus,Math.round(n.domContentLoadedEventEnd),Math.round(n.loadEventEnd),Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime||0)]:null})()"""),30)
-            print(name,"submit-to-observed-load ms",round((now()-begin)*1000),"host/title/status/DOM/load/FCP ms",ascii(data),flush=True)
+            waitfor(lambda:title() not in ("","v0id Browser"),25)
+            print(name,"first title ms",round((now()-begin)*1000),ascii(title()[:70]),flush=True)
+            if len(sys.argv)>2:
+                data=waitfor(metrics,30)
+                print(name,"observed-load ms",round((now()-begin)*1000),"host/status/DOM/load/FCP ms/video seconds/height/paused/ad/error",ascii(data),flush=True)
             if name=="YouTube":
-                evaluate(ws,"""(()=>{let v=document.querySelector('video');if(v){v.muted=true;v.play().catch(()=>{});}return !!v})()""")
                 for j in range(6):
                     time.sleep(5)
-                    print("Video seconds/height/paused/ad/error",ascii(evaluate(ws,"""(()=>{let v=document.querySelector('video');return [v?.currentTime,v?.videoHeight,v?.paused,!!document.querySelector('.ad-showing'),document.querySelector('.ytp-error-content-wrap, .ytp-error, #error-screen')?.innerText?.slice(0,140)]})()""")),flush=True)
+                    print("Video seconds",ascii(metrics()),flush=True)
             else:time.sleep(4)
-            ws.close()
         except Exception as e:
-            title=C.create_unicode_buffer(180)
-            user.GetWindowTextW(win,title,180)
-            print("Incomplete",name,type(e).__name__,str(e)[:120],ascii(title.value),flush=True)
+            buf=C.create_unicode_buffer(180)
+            user.GetWindowTextW(win,buf,180)
+            print("Incomplete",name,type(e).__name__,str(e)[:120],ascii(buf.value),flush=True)
 finally:
     done.set();t.join()
     user.PostMessageW(H(user.FindWindowW("V0idNativeBrowser",None)),16,0,0)

@@ -12,12 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        build: [51703159991, 51703435048]
+        build: [51703880242]
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: python -m pip install psutil==6.1.1 websocket-client==1.8.0
+      - run: python -m pip install psutil==6.1.1
       - name: Run test on validated Windows artifact
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,4 +29,23 @@ jobs:
         if: always()
         with:
           name: memory-samples-${{ matrix.build }}
+          path: memory.json
+  timings:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install psutil==6.1.1
+      - name: Instrument navigation timing only on the temporary runner
+        run: |
+          $code = Get-Content -Raw src/native.rs
+          $code = $code.Replace('.with_url(&url)', '.with_initialization_script(include_str!("../page-probe.js")).with_url(&url)')
+          Set-Content src/native.rs $code
+          cargo build --release
+          if ($LASTEXITCODE) {throw "Build failed"}
+          python live-test.py target/release/v0id-browser.exe timing
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instrumented-memory
           path: memory.json
