@@ -273,7 +273,7 @@ final class Browser:UIViewController,WKNavigationDelegate,WKUIDelegate,UITextFie
             item("Clear website data","trash"){b in b.confirm("Clear website data?","This signs you out of websites.","Clear",danger:true){WKWebsiteDataStore.default().removeData(ofTypes:WKWebsiteDataStore.allWebsiteDataTypes(),modifiedSince:.distantPast){b.notice("Website data cleared")}}},
             item("Delete saved logins","trash"){$0.removeLogins()}
         ])
-        let settings=UIMenu(title:"Settings",image:UIImage(systemName:"gearshape"),children:[style,engines,privacy,item("About v0id","info.circle"){$0.notice("v0id Alpine 0.6.0","Direct browsing · Rust + WebKit. Private tabs use temporary website data. No Tor routing.")}])
+        let settings=UIMenu(title:"Settings",image:UIImage(systemName:"gearshape"),children:[style,engines,privacy,item("About v0id","info.circle"){$0.notice("v0id Alpine 0.6.1","Direct browsing · Rust + WebKit. Private tabs use temporary website data. No Tor routing.")}])
         var actions:[UIMenuElement]=[
             item("New tab","plus"){$0.newPage(false)},item("New private tab","lock"){$0.newPage(true)},
             item("New text-only tab","doc.plaintext"){$0.newReader()},

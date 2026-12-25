@@ -12,6 +12,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 16 for iOS 16–18 compatibility
+        run: |
+          path=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
+          test -d "$path/Contents/Developer"
+          echo "DEVELOPER_DIR=$path/Contents/Developer" >> "$GITHUB_ENV"
       - run: xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios16.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header ios/Core.h -typecheck ios/Browser.swift ios/Storage.swift
       - run: cargo test --lib
       - run: bash ios/build.sh
@@ -44,12 +49,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           sha256sum -c iOS-SHA256SUMS.txt
-          gh release create "alpine-ios-0.6.0-${{ github.run_number }}-${{ github.run_attempt }}" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Alpine 0.6.0 · iPhone preview" --notes "iPhone arm64, iOS 16+. Rust core with UIKit and WebKit. Both packages require your own app signing and provisioning. Use the unsigned package for signing tools that accept unsigned apps. The resign package carries a local ad hoc signature only. Test with synthetic data first. No Tor routing." *.ipa iOS-SHA256SUMS.txt
+          gh release create "alpine-ios-0.6.1-${{ github.run_number }}-${{ github.run_attempt }}" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Alpine 0.6.1 · iPhone preview" --notes "iPhone arm64, iOS 16+. Rust core with UIKit and WebKit. Both packages require your own app signing and provisioning. Use the unsigned package for signing tools that accept unsigned apps. The resign package carries a local ad hoc signature only. Test with synthetic data first. No Tor routing." *.ipa iOS-SHA256SUMS.txt
   simulator:
     runs-on: macos-15-intel
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 16 for iOS 16–18 compatibility
+        run: |
+          path=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
+          test -d "$path/Contents/Developer"
+          echo "DEVELOPER_DIR=$path/Contents/Developer" >> "$GITHUB_ENV"
       - run: bash ios/simulator.sh
       - uses: actions/upload-artifact@v4
         if: always()

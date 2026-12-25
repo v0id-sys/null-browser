@@ -2,7 +2,7 @@
 set -euo pipefail
 export IPHONEOS_DEPLOYMENT_TARGET=16.0
 rustup target add x86_64-apple-ios
-device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),key=lambda pair:("iOS-18" not in pair[0],pair[0])) if ".iOS-" in k for d in v if d["name"].startswith("iPhone")))')
+device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k,v in sorted(json.load(sys.stdin)["devices"].items(),key=lambda pair:("iOS-18" not in pair[0],pair[0])) if ".iOS-18" in k for d in v if d["name"].startswith("iPhone")))')
 cargo build --lib --target x86_64-apple-ios
 app=dist/sim/Alpine.app
 mkdir -p "$app"
@@ -13,8 +13,10 @@ xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -target x8
  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -import-objc-header ios/Core.h \
  ios/Browser.swift ios/Storage.swift target/x86_64-apple-ios/debug/libalpine_core.a \
  -framework UIKit -framework Foundation -framework CoreGraphics -framework WebKit -framework Security -framework SystemConfiguration -liconv -lz -lc++ -o "$app/Alpine"
+xcrun otool -L "$app/Alpine"
 codesign -s - --force "$app"
 xcrun simctl boot "$device"
+xcrun simctl status_bar "$device" override --time "9:41" || true
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 mkdir -p dist/debug

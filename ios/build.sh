@@ -12,6 +12,8 @@ xcrun --sdk iphoneos swiftc -swift-version 5 -Osize -parse-as-library -target ar
  -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header ios/Core.h \
  ios/Browser.swift ios/Storage.swift target/aarch64-apple-ios/release/libalpine_core.a \
  -framework UIKit -framework Foundation -framework CoreGraphics -framework WebKit -framework Security -framework SystemConfiguration -liconv -lz -lc++ -Xlinker -dead_strip -o "$app/Alpine"
+xcrun otool -L "$app/Alpine"
+if xcrun otool -L "$app/Alpine" | grep -q libswiftWebKit; then echo "Unexpected swiftWebKit dependency"; exit 1; fi
 plutil -lint "$app/Info.plist"
 xcrun lipo "$app/Alpine" -verify_arch arm64
 test -s "$app/Icon60@3x.png"
