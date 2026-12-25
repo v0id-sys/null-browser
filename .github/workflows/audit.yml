@@ -1,0 +1,40 @@
+name: Check published Windows binary
+on:
+  push:
+    branches: [windows-rust]
+    paths: [.github/workflows/audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  EXPECTED: d333993bcaff9bfdb2194ed4a821e893bae2343e290378153564a1f3003e5aca
+  ASSET: https://github.com/v0id-sys/null-browser/releases/download/v0id-windows-0.4.1-build-24-1/v0id-browser.exe
+jobs:
+  defender:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check SHA256, Authenticode and Defender scan without launching
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $file=Join-Path $PWD 'v0id-browser.exe'
+          Invoke-WebRequest -Uri $env:ASSET -OutFile $file
+          $hash=(Get-FileHash $file).Hash
+          Write-Host "SHA256 $hash"
+          if ($hash -ne $env:EXPECTED) {throw 'Hash mismatch'}
+          Get-AuthenticodeSignature $file | Format-List Status,StatusMessage
+          Get-MpComputerStatus | Format-List AMServiceEnabled,AntivirusEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated
+          $scanner=Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          & $scanner -Scan -ScanType 3 -File $file
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $file)) {throw 'Scan error or detection'}
+          if ((Get-FileHash $file).Hash -ne $env:EXPECTED) {throw 'File changed'}
+  clamav:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check released file with ClamAV
+        run: |
+          curl -fsSL "$ASSET" -o v0id-browser.exe
+          echo "$EXPECTED  v0id-browser.exe" | sha256sum -c -
+          docker run --rm --mount type=bind,src=$PWD/v0id-browser.exe,dst=/sample.exe,readonly --entrypoint clamscan clamav/clamav:stable /sample.exe

@@ -2,7 +2,7 @@ name: Build v0id Windows
 on:
   push:
     branches: [windows-rust]
-    paths-ignore: [live-test.py, .github/workflows/live.yml, README.md]
+    paths-ignore: [.github/workflows/audit.yml, video-test.py, page-probe.js, live-test.py, .github/workflows/live.yml, README.md]
   workflow_dispatch:
 permissions:
   contents: read
