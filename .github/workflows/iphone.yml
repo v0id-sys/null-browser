@@ -11,6 +11,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: xcrun --sdk iphoneos swiftc -swift-version 5 -parse-as-library -target arm64-apple-ios16.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header ios/Core.h -typecheck ios/Browser.swift ios/Storage.swift
       - run: cargo test --lib
       - run: bash ios/build.sh
       - name: Verify IPA contents
@@ -44,8 +45,7 @@ jobs:
           sha256sum -c iOS-SHA256SUMS.txt
           gh release create "alpine-ios-0.5.0-${{ github.run_number }}-${{ github.run_attempt }}" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Alpine 0.5.0 · iPhone preview" --notes "iPhone arm64, iOS 16+. Rust core with UIKit and WebKit. Both packages require your own app signing and provisioning. Use the unsigned package for signing tools that accept unsigned apps. The resign package carries a local ad hoc signature only. Test with synthetic data first. No Tor routing." *.ipa iOS-SHA256SUMS.txt
   simulator:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
