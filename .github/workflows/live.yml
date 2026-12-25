@@ -1,0 +1,27 @@
+name: Windows live measurements
+on:
+  push:
+    branches: [windows-rust]
+    paths: [live-test.py, .github/workflows/live.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install psutil==6.1.1 websocket-client==1.8.0
+      - name: Run test on released EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0id-windows-0.3.0-build-21-1 -p v0id-browser.exe -p SHA256SUMS.txt
+          if ((Get-FileHash v0id-browser.exe).Hash -ne ((Get-Content SHA256SUMS.txt) -split ' ')[0]) {throw "Checksum mismatch"}
+          python live-test.py v0id-browser.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memory-samples
+          path: memory.json
