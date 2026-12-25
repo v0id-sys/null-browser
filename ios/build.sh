@@ -11,7 +11,7 @@ xcrun swift ios/icon.swift "$app"
 xcrun --sdk iphoneos swiftc -swift-version 5 -Osize -parse-as-library -target arm64-apple-ios16.0 \
  -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -import-objc-header ios/Core.h \
  ios/Browser.swift ios/Storage.swift target/aarch64-apple-ios/release/libalpine_core.a \
- -framework UIKit -framework Foundation -framework CoreGraphics -framework WebKit -framework Security -framework SystemConfiguration -liconv -lz -lc++ -Xlinker -dead_strip_dylibs -Xlinker -weak-lswiftWebKit -Xlinker -dead_strip -o "$app/Alpine"
+ -framework UIKit -framework Foundation -framework CoreGraphics -framework WebKit -framework Security -framework SystemConfiguration -liconv -lz -lc++ -Xlinker -dead_strip_dylibs -Xlinker -dead_strip -o "$app/Alpine"
 xcrun otool -L "$app/Alpine"
 xcrun nm -um "$app/Alpine" | grep swiftWebKit || true
 if xcrun otool -L "$app/Alpine" | grep libswiftWebKit | grep -v weak; then echo "Unexpected swiftWebKit dependency"; exit 1; fi

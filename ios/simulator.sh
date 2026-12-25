@@ -12,7 +12,7 @@ xcrun swift ios/icon.swift "$app"
 xcrun --sdk iphonesimulator swiftc -swift-version 5 -parse-as-library -target x86_64-apple-ios16.0-simulator \
  -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" -import-objc-header ios/Core.h \
  ios/Browser.swift ios/Storage.swift target/x86_64-apple-ios/debug/libalpine_core.a \
- -framework UIKit -framework Foundation -framework CoreGraphics -framework WebKit -framework Security -framework SystemConfiguration -liconv -lz -lc++ -Xlinker -dead_strip_dylibs -Xlinker -weak-lswiftWebKit -o "$app/Alpine"
+ -framework UIKit -framework Foundation -framework CoreGraphics -framework WebKit -framework Security -framework SystemConfiguration -liconv -lz -lc++ -Xlinker -dead_strip_dylibs -o "$app/Alpine"
 xcrun otool -L "$app/Alpine"
 xcrun nm -um "$app/Alpine" | grep swiftWebKit || true
 codesign -s - --force "$app"
