@@ -4,6 +4,18 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class WindowProbe {
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint id);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  public static IntPtr Menu(uint pid) {
+    IntPtr h=IntPtr.Zero;
+    while ((h=FindWindowEx(IntPtr.Zero,h,"#32768",null))!=IntPtr.Zero) {
+      uint id;
+      GetWindowThreadProcessId(h,out id);
+      if (pid==id && IsWindowVisible(h)) return h;
+    }
+    return IntPtr.Zero;
+  }
   [StructLayout(LayoutKind.Sequential)]
   public struct Rect {public int Left,Top,Right,Bottom;}
   [DllImport("user32.dll")]
@@ -62,6 +74,34 @@ try {
   Write-Host "Native start page"
   & ./measure-memory.ps1 -RootPid $browser.Id
   Save-BrowserFrame 'Alpine'
+  # Native menus occupy their own top-level HWND. Print only this process's
+  # menu, at its exact window coordinates, over its own browser capture.
+  $frame=[Drawing.Bitmap]::new((Join-Path $PWD 'dist/Alpine.png'))
+  try {
+    [void][WindowProbe]::PostMessage($hwnd,0x8002,16,0)
+    Start-Sleep -Milliseconds 650
+    $menu=[WindowProbe]::Menu($browser.Id)
+    if ($menu -eq 0) {throw "Menu did not open"}
+    $r=[WindowProbe+Rect]::new()
+    $parent=[WindowProbe+Rect]::new()
+    [void][WindowProbe]::GetWindowRect($menu,[ref]$r)
+    [void][WindowProbe]::GetWindowRect($hwnd,[ref]$parent)
+    $popup=[Drawing.Bitmap]::new(($r.Right-$r.Left),($r.Bottom-$r.Top),[Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $g=[Drawing.Graphics]::FromImage($popup)
+    $dc=$g.GetHdc()
+    try {
+      if (-not [WindowProbe]::PrintWindow($menu,$dc,2)) {throw "Menu capture failed"}
+    } finally {$g.ReleaseHdc($dc); $g.Dispose()}
+    $g=[Drawing.Graphics]::FromImage($frame)
+    $g.DrawImageUnscaled($popup,($r.Left-$parent.Left),($r.Top-$parent.Top))
+    $g.Dispose()
+    $popup.Dispose()
+    $frame.Save((Join-Path $PWD 'dist/Menu.png'),[Drawing.Imaging.ImageFormat]::Png)
+  } finally {
+    $frame.Dispose()
+    [void][WindowProbe]::PostMessage($hwnd,31,0,0)
+    Start-Sleep -Milliseconds 250
+  }
   [void][WindowProbe]::PostMessage($hwnd,0x8002,14,0)
   Save-BrowserFrame 'Midnight'
   [void][WindowProbe]::PostMessage($hwnd,0x8002,14,0)

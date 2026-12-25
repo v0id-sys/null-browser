@@ -41,7 +41,7 @@ jobs:
           retention-days: 30
 
   publish:
-    if: github.ref == 'refs/heads/windows-rust'
+    if: github.ref == 'refs/heads/windows-rust' && !contains(github.event.head_commit.message, '[capture only]')
     needs: windows
     runs-on: ubuntu-latest
     permissions:
