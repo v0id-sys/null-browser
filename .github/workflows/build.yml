@@ -26,6 +26,15 @@ jobs:
           Copy-Item README.md, measure-memory.ps1 dist/
           $hash = (Get-FileHash dist/v0id-browser.exe -Algorithm SHA256).Hash
           "$hash  v0id-browser.exe" | Set-Content dist/SHA256SUMS.txt
+      - name: Scan preview before execution
+        shell: pwsh
+        run: |
+          $file=(Resolve-Path dist/v0id-browser.exe).Path
+          $scanner=Join-Path $env:ProgramFiles "Windows Defender/MpCmdRun.exe"
+          $result=& $scanner -Scan -ScanType 3 -File $file
+          $result
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path $file)) {throw "Scan error or detection"}
+          if ($result -match "skipped") {Write-Warning "Defender skipped file. See ClamAV job."}
       - name: Launch browser, test local navigation and sample memory
         shell: pwsh
         run: ./smoke.ps1
@@ -43,7 +52,7 @@ jobs:
 
   publish:
     if: github.ref == 'refs/heads/windows-rust' && !contains(github.event.head_commit.message, '[capture only]')
-    needs: windows
+    needs: [windows, scan]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -64,11 +73,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: v0id-windows-0.4.1-build-${{ github.run_number }}-${{ github.run_attempt }}
+          TAG: v0id-windows-0.5.0-build-${{ github.run_number }}-${{ github.run_attempt }}
         run: |
           base="https://github.com/$GH_REPO/releases/download/$TAG"
           cat > notes.md <<EOF
           Alpine desktop preview for Windows 11 x64. Rust and Win32 draw the shell and landscape locally. WebView2 renders websites. Inactive tabs unload and can lose form state. Unsigned preview. Memory varies by site.
+
+          Text only opens public HTTPS articles using Windows networking without loading WebView2. Turn it off for full sites and videos.
 
           Import password CSVs and bookmark exports from the menu. Windows protects saved logins with DPAPI.
           ![Menu]($base/Menu.png)
@@ -78,4 +89,13 @@ jobs:
           ![Browser with a local test article]($base/Browsing.png)
           ![Multiple tabs]($base/Tabs.png)
           EOF
-          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.4.1 — Windows" --notes-file notes.md v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt dist/*.png
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false --title "v0id Browser 0.5.0 — Windows" --notes-file notes.md v0id-Windows-x64.zip dist/v0id-browser.exe dist/SHA256SUMS.txt dist/*.png
+  scan:
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: v0id-Windows-x64
+          path: dist
+      - run: docker run --rm --mount type=bind,src=$PWD/dist/v0id-browser.exe,dst=/sample.exe,readonly --entrypoint clamscan clamav/clamav:stable /sample.exe

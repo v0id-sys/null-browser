@@ -1,7 +1,7 @@
 use windows_sys::Win32::{System::Registry::*,UI::Controls::{DRAWITEMSTRUCT,MEASUREITEMSTRUCT}};
 #[derive(Default,Copy,Clone,serde::Serialize,serde::Deserialize)]
 #[serde(default)]
-struct Preferences { mode:u8, accent:Option<u32>, plain:bool, engine:u8, keep:bool }
+struct Preferences { mode:u8, accent:Option<u32>, plain:bool, engine:u8, keep:bool, text_only:bool }
 thread_local! {
     static PREF:std::cell::Cell<Preferences>=Default::default();
     static COLORS:std::cell::Cell<[u32;9]>=Default::default();
@@ -95,7 +95,7 @@ impl App{
         self.options(&[(2,"New tab\tCtrl+T",false),(3,"Close tab\tCtrl+W",false),(6,"Next tab\tCtrl+Tab",false),(0,"",false),
         (ADD_MARK,"Bookmark this page\tCtrl+D",false),(SAVED,"Bookmarks\tCtrl+B",false),(43,"Recent pages\tCtrl+H",false),(44,"Downloads folder\tCtrl+J",false),
         (0,"",false),(FILL,"Fill saved login…",false),(IMPORT_CSV,"Import passwords…",false),(IMPORT_LINKS,"Import bookmarks…",false),
-        (0,"",false),(30,"Settings\t›",false),(CLOSE,"Quit\tAlt+F4",false)])
+        (0,"",false),(48,"Text only",prefs().text_only),(30,"Settings\t›",false),(CLOSE,"Quit\tAlt+F4",false)])
     }
     fn settings(&self){
         let p=prefs();
@@ -107,6 +107,7 @@ impl App{
     fn apply(&mut self,id:usize){unsafe{
         let mut p=prefs();
         match id{
+            48=>p.text_only=!p.text_only,
             31..=33=>p.mode=(id-31) as u8,34=>p.accent=None,
             35=>{
                 let mut colors=[0u32;16];
@@ -128,7 +129,7 @@ impl App{
         self.edit_brush=CreateSolidBrush(palette(2));
         self.landscape=!p.plain;
         self.sync_wallpaper();
-        for hwnd in [self.address,self.search]{InvalidateRect(hwnd,null(),1);}
+        for hwnd in [self.address,self.search,self.reader]{InvalidateRect(hwnd,null(),1);}
     }}
 }
 fn search_url(input:&str)->Option<String>{

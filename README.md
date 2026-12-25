@@ -1,4 +1,4 @@
-# v0id Browser 0.4.1 · Alpine
+# v0id Browser 0.5.0 · Alpine
 
 A Windows 11 x64 browser with a Linux desktop feel. [Open Releases](https://github.com/v0id-sys/null-browser/releases) and choose the newest **v0id Browser — Windows x64** preview. Download the standalone `v0id-browser.exe` or extract `v0id-Windows-x64.zip` for the memory tool. Requires the [Microsoft WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). The test executable is unsigned.
 
@@ -38,3 +38,7 @@ Open ☰ → Settings for Windows, light or dark appearance, system or custom ac
 Use ☰ → Import passwords for UTF-8 CSV exports with URL, username and password columns from Chrome, Edge, Brave or Firefox. Review the count before saving. Existing logins win on duplicate site and username. Saved login data is protected by Windows DPAPI for your user. Other software running as your user may still have access. Delete the original plaintext CSV after checking the import. Use Fill saved login on the matching HTTPS origin and confirm only on a page you trust.
 
 Import bookmarks accepts exported HTML or compatible Chromium and Firefox JSON, flattened into a single list. Both importers accept up to 8 MiB and 10,000 entries. Use Settings to export bookmarks as HTML or remove an individual bookmark.
+
+## Low-memory reading
+
+Choose ☰ → Text only on a fresh tab, then enter a direct public HTTPS article URL. This persistent option fetches UTF-8 HTML up to 1 MiB with WinHTTP and shows plain text in a native scrolling control. No scripts, linked media, tracking pixels, sign-in cookies, redirects or interactive links. Switching modes reloads the active address and discards live page state. Disable Text only for full websites and video. Text mode works best with direct article links. WebView2 remains required for full browsing.

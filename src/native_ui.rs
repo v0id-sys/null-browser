@@ -31,14 +31,14 @@ impl App {
         let r=self.search_box();
         unsafe {
             MoveWindow(self.search,self.px(r.left+51),self.px(r.top+16),self.px(r.right-r.left-110),self.px(24),1);
-            ShowWindow(self.search,if self.view.is_none() {SW_SHOWNA} else {SW_HIDE});
+            ShowWindow(self.search,if self.view.is_none() && !self.reading() {SW_SHOWNA} else {SW_HIDE});
         }
     }
     fn sync_wallpaper(&mut self){
-        if self.view.is_none() && self.landscape && self.sky.is_empty(){
+        if self.view.is_none() && !self.reading() && self.landscape && self.sky.is_empty(){
             self.sky=crate::alpine::render();
         }
-        if self.view.is_some() || !self.landscape {self.sky=Vec::new();}
+        if self.view.is_some() || self.reading() || !self.landscape {self.sky=Vec::new();}
     }
     fn tab_end(&self)->i32 {TAB_START+self.tab_width()*self.tabs.items.len() as i32}
     fn hit(&self,x:i32,y:i32)->usize {
@@ -57,7 +57,7 @@ impl App {
             if x>=w-46 {return MENU;}
             if x>=w-87 {return 5;}
             if x>=155 {return 1;}
-        } else if self.view.is_none() {
+        } else if self.view.is_none() && !self.reading() {
             let r=self.search_box();
             if x>=r.left && x<r.right && y>=r.top && y<r.bottom {
                 return if x>=r.right-50 {SUBMIT_HOME} else {SEARCH_HOME};
@@ -158,7 +158,7 @@ impl App {
                 let disabled=match *key {
                     7=>!self.view.as_ref().is_some_and(|v|v.can_go_back().unwrap_or(false)),
                     8=>!self.view.as_ref().is_some_and(|v|v.can_go_forward().unwrap_or(false)),
-                    4=>self.view.is_none(),_=>false
+                    4=>self.view.is_none() && !self.reading(),_=>false
                 };
                 self.icon(dc,*key,s,26+i as i32*36,67,if disabled {rgb(99,111,129)} else {palette(5)});
             }
@@ -171,7 +171,7 @@ impl App {
             self.icon(dc,MENU,"\u{e700}",w-25,67,palette(5));
             if self.loading {fill(dc,area(0,TOP-2,w,TOP),palette(7));}
         }
-        if self.view.is_some() || dirty.bottom<=p(TOP) {return;}
+        if self.view.is_some() || self.reading() || dirty.bottom<=p(TOP) {return;}
         let top=p(TOP);
         fill(dc,rect(0,top,self.width,self.height),palette(0));
         if !self.sky.is_empty() {

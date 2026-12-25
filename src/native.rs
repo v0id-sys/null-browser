@@ -45,6 +45,8 @@ fn notify(hwnd: isize, event: Notice) {
 struct App {
     hwnd: HWND,
     address: HWND,
+    reader:HWND,
+    pending:Option<Receiver<Result<String,&'static str>>>,
     search: HWND,
     symbols: HFONT,
     small: HFONT,
@@ -96,6 +98,8 @@ impl App {
         let search=CreateWindowExW(0,wide("EDIT").as_ptr(),wide("").as_ptr(),
             WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL as u32,
             0,0,1,1,hwnd,null_mut(),hinst,null());
+        let reader=CreateWindowExW(0,wide("EDIT").as_ptr(),null(),WS_CHILD|WS_VSCROLL|(ES_MULTILINE|ES_AUTOVSCROLL|ES_READONLY) as u32,0,0,1,1,hwnd,null_mut(),hinst,null());
+        if reader.is_null(){return Err("Could not create text control.".into())}
         let host = CreateWindowExW(0, wide("STATIC").as_ptr(), null(),
             WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
             0, 0, 1, 1, hwnd, null_mut(), hinst, null());
@@ -105,6 +109,8 @@ impl App {
             1, 0, 0, 5, 0, wide("Segoe UI").as_ptr());
         let normal = font(15, 400);
         let icon_font=|size:f64|CreateFontW(-(size*scale).round() as i32,0,0,0,400,0,0,0,1,0,0,5,0,wide("Segoe Fluent Icons").as_ptr());
+        SendMessageW(reader,WM_SETFONT,normal as usize,1);
+        SendMessageW(reader,0xd3,3,0x00180018);
         SendMessageW(search,WM_SETFONT,normal as usize,1);
         SendMessageW(search,0x1501,1,wide("Search or enter a URL").as_ptr() as isize);
         for edit in [address,search] {SendMessageW(edit,0x00c5,8192,0);}
@@ -112,7 +118,7 @@ impl App {
         SendMessageW(address, 0x1501, 1, wide("Search or enter a website").as_ptr() as isize);
         let data = profile();
         std::fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-        Ok(Self { hwnd, address, search, symbols:icon_font(16.),small:icon_font(11.),
+        Ok(Self { hwnd, reader,pending:None,address, search, symbols:icon_font(16.),small:icon_font(11.),
             hover:0,landscape:!prefs().plain,sky:if prefs().plain{vec![]}else{crate::alpine::render()},host, edit_brush: CreateSolidBrush(palette(2)),
             normal, bold: font(13, 600), logo: font(28, 700), hero: font(69, 700), scale,
             context: WebContext::new(Some(data)), tabs: Tabs::new(), view: None, generation: 0,serial:0,parked:None,recent:vec![],
@@ -123,7 +129,7 @@ impl App {
         let font=|size:i32,weight:i32,name:&str|CreateFontW(-self.px(size),0,0,0,weight,0,0,0,1,0,0,5,0,wide(name).as_ptr());
         let fonts=[font(15,400,"Segoe UI"),font(13,600,"Segoe UI"),font(28,700,"Segoe UI"),font(69,700,"Segoe UI"),font(16,400,"Segoe Fluent Icons"),font(11,400,"Segoe Fluent Icons")];
         [self.normal,self.bold,self.logo,self.hero,self.symbols,self.small]=fonts;
-        for edit in [self.address,self.search]{SendMessageW(edit,WM_SETFONT,self.normal as usize,1);}
+        for edit in [self.address,self.search,self.reader]{SendMessageW(edit,WM_SETFONT,self.normal as usize,1);}
         for f in old{DeleteObject(f);}
     }
     fn px(&self, n: i32) -> i32 { (n as f64 * self.scale).round() as i32 }
@@ -143,6 +149,7 @@ impl App {
             let p = |n| self.px(n);
             MoveWindow(self.address,p(198),p(57),(self.width-p(289)).max(1),p(21),1);
             self.search_layout();
+            MoveWindow(self.reader,0,p(TOP),self.width,(self.height-p(TOP)).max(1),1);
             MoveWindow(self.host, 0, p(TOP), self.width, (self.height - p(TOP)).max(1), 1);
         }
         if let Some(v) = &self.view { let _ = v.set_bounds(self.bounds()); }
@@ -173,7 +180,8 @@ impl App {
         self.serial+=1;self.generation=self.serial;
         self.view.take();
         self.loading = false;
-        unsafe { ShowWindow(self.host, SW_HIDE); }
+        self.pending=None;
+        unsafe { ShowWindow(self.host, SW_HIDE);ShowWindow(self.reader,SW_HIDE);SetWindowTextW(self.reader,wide("").as_ptr()); }
     }
     fn restore(&mut self) {
         self.status.clear();
@@ -238,6 +246,7 @@ impl App {
         if !web_url(&url) { return; }
         self.tabs.current_mut().url = url.clone();
         self.set_address(&url);
+        if prefs().text_only{self.begin_article(url);return}
         self.status.clear();
         self.loading = true;
         if let Some(v) = &self.view {
@@ -318,6 +327,7 @@ impl App {
     fn command(&mut self, id: usize) {
         match id {
             1 => self.focus_address(), 2 => self.new_tab(), 3 => self.close(self.tabs.active),
+            4 if self.reading()=>self.begin_article(self.tabs.current().url.clone()),
             4 => { if let Some(v) = &self.view { let _ = v.reload(); } },
             5 => self.submit(),
             6 => { let n = (self.tabs.active + 1) % self.tabs.items.len(); self.select(n); },
@@ -328,6 +338,13 @@ impl App {
             MAXIMIZE => unsafe { PostMessageW(self.hwnd,WM_SYSCOMMAND,if IsZoomed(self.hwnd)!=0 {SC_RESTORE} else {SC_MAXIMIZE} as usize,0); },
             CLOSE => unsafe { PostMessageW(self.hwnd,WM_CLOSE,0,0); },
             WALL | ALPINE | 31..=40 => self.apply(id),
+            48=>{
+                if self.view.is_some()||self.parked.is_some(){
+                    if !self.prompt("Changing modes unloads open pages and may discard unsaved input. Continue?",true){return}
+                }
+                self.save_url();self.unload();self.parked=None;
+                self.apply(48);self.restore();
+            }
             30=>self.settings(),
             43=>{if self.recent.is_empty(){self.prompt("No recent pages in this session.",false);}
                 else if let Some(i)=self.pick_saved(&self.recent,false){self.navigate(self.recent[i].site.clone());}},
@@ -348,6 +365,7 @@ impl App {
     }
 }
 include!("appearance.rs");
+include!("reader.rs");
 include!("native_ui.rs");
 include!("desktop_import.rs");
 
@@ -421,7 +439,7 @@ unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT 
         mm.ptMinTrackSize.x=650*dpi/96; mm.ptMinTrackSize.y=470*dpi/96;
         return 0;
     }
-    if msg==WM_CTLCOLOREDIT {
+    if msg==WM_CTLCOLOREDIT || msg==WM_CTLCOLORSTATIC {
         let brush=APP.with(|cell|cell.try_borrow().ok().and_then(|s|s.as_ref().map(|a|a.edit_brush)));
         let dc=w as HDC; SetTextColor(dc,palette(5)); SetBkColor(dc,palette(2));
         if let Some(b)=brush {return b as LRESULT;}
@@ -462,6 +480,7 @@ unsafe extern "system" fn wndproc(hwnd:HWND,msg:u32,w:WPARAM,l:LPARAM)->LRESULT 
                 a.click((l as u16 as i16) as i32, ((l>>16) as u16 as i16) as i32); Some(0)
             }
 
+            READER_DONE=>{a.finish_article(w as u64);Some(0)}
             EVENTS => { let pending=QUEUE.with(|q| std::mem::take(&mut *q.borrow_mut()));
                 for n in pending { a.notice(n); } Some(0) }
             CTRL => { a.command(w); Some(0) }

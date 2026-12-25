@@ -169,3 +169,27 @@ footer{border-top:1px solid #c7d1cb;border-bottom:0;font-size:14px}
     if (-not $browser.WaitForExit(5000)) {$browser.Kill()}
   }
 }
+
+# Fresh process, no full page visits. Use a direct HTTPS HTML page.
+$reader=Start-Process -FilePath (Resolve-Path dist/v0id-browser.exe).Path -PassThru
+try {
+  Start-Sleep -Seconds 2
+  $reader.Refresh()
+  $hwnd=$reader.MainWindowHandle
+  [void][WindowProbe]::PostMessage($hwnd,0x8002,48,0)
+  Start-Sleep -Milliseconds 400
+  $field=[WindowProbe]::FindWindowEx($hwnd,0,'Edit',$null)
+  [void][WindowProbe]::SendMessage($field,12,0,'https://www.wikipedia.org/')
+  [void][WindowProbe]::PostMessage($field,256,13,0)
+  for ($i=0;$i -lt 100;$i++){
+    Start-Sleep -Milliseconds 200
+    $reader.Refresh()
+    if ($reader.MainWindowTitle -like 'Text *'){break}
+  }
+  Write-Host "Native reader result" $reader.MainWindowTitle
+  & ./measure-memory.ps1 -RootPid $reader.Id
+  if ($reader.MainWindowTitle -notlike 'Text loaded*'){throw 'Native reader test failed'}
+  if (Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $reader.Id -and $_.Name -eq 'msedgewebview2.exe' }){throw 'Reader started WebView2'}
+} finally {
+  if (!$reader.HasExited){[void]$reader.CloseMainWindow();[void]$reader.WaitForExit(5000)}
+}
