@@ -142,8 +142,8 @@ extension Browser: UIDocumentPickerDelegate {
                         let file=Bundle.main.url(forResource:"fill",withExtension:"js"),
                         let script=try? String(contentsOf:file,encoding:.utf8) else{return}
                     let value=["site":key,"user":item.user,"secret":item.secret]
-                    current.callAsyncJavaScript("return ("+script+")(item)",arguments:["item":value],in:nil,in:.defaultClient){ result in
-                        if (try? result.get() as? Bool) != true {self.notice("No matching sign-in form","Open a page with one visible password field on this site.")}
+                    AlpineFill(current,"return ("+script+")(item)",["item":value]){ result in
+                        if !result {self.notice("No matching sign-in form","Open a page with one visible password field on this site.")}
                     }
                 })
             }
