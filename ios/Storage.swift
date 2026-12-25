@@ -105,7 +105,7 @@ extension Browser: UIDocumentPickerDelegate {
         }
     }
     func saveMark(){
-        guard let link=web?.url?.absoluteString,normalize(link,origin:true) != nil else {notice("Open a website first");return}
+        guard let link=web?.url?.absoluteString ?? current.readingURL?.absoluteString,normalize(link,origin:true) != nil else {notice("Open a website first");return}
         do{
             var list=try LocalStore.read(false)
             if !list.contains(where:{$0.site==link}){
